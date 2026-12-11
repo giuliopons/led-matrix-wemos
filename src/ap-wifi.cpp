@@ -65,6 +65,18 @@ static bool isValidColor(const char *s) {
 }
 
 // Fix fields read from EEPROM: terminators, effect, brightness, color, flags
+// Cut a trailing incomplete UTF-8 sequence (strlcpy can split a multi-byte
+// character when the text is longer than the buffer)
+static void utf8TrimIncomplete(char *s) {
+  size_t len = strlen(s);
+  if (len == 0) return;
+  size_t i = len - 1;
+  while (i > 0 && ((uint8_t)s[i] & 0xC0) == 0x80) i--;  // find the lead byte
+  uint8_t lead = (uint8_t)s[i];
+  size_t need = lead < 0x80 ? 1 : (lead & 0xE0) == 0xC0 ? 2 : (lead & 0xF0) == 0xE0 ? 3 : (lead & 0xF8) == 0xF0 ? 4 : 1;
+  if (i + need > len) s[i] = '\0';
+}
+
 static void sanitizeUserData() {
   // every string must be terminated inside its own buffer
   userdata.ssid[sizeof(userdata.ssid) - 1] = '\0';
@@ -74,6 +86,7 @@ static void sanitizeUserData() {
   userdata.brightness[sizeof(userdata.brightness) - 1] = '\0';
   userdata.color[sizeof(userdata.color) - 1] = '\0';
   userdata.check[sizeof(userdata.check) - 1] = '\0';
+  utf8TrimIncomplete(userdata.text);
 
   if (userdata.effect[0] == '\0' || strchr(VALID_EFFECTS, userdata.effect[0]) == NULL) {
     userdata.effect[0] = DEFAULT_EFFECT;

@@ -368,6 +368,84 @@ void liquidPixels() {
 }
 
 int scrollXpos = 32767;
+// Map a Unicode code point to the Adafruit GFX built-in font (CP437).
+// Characters the font does not have become a close ASCII letter or '?'.
+static uint8_t unicodeToCp437(uint32_t cp) {
+  if (cp < 0x80) return (uint8_t)cp;
+  switch (cp) {
+    case 0xE0: return 0x85; // à
+    case 0xE1: return 0xA0; // á
+    case 0xE2: return 0x83; // â
+    case 0xE4: return 0x84; // ä
+    case 0xE5: return 0x86; // å
+    case 0xE7: return 0x87; // ç
+    case 0xE8: return 0x8A; // è
+    case 0xE9: return 0x82; // é
+    case 0xEA: return 0x88; // ê
+    case 0xEB: return 0x89; // ë
+    case 0xEC: return 0x8D; // ì
+    case 0xED: return 0xA1; // í
+    case 0xEE: return 0x8C; // î
+    case 0xEF: return 0x8B; // ï
+    case 0xF1: return 0xA4; // ñ
+    case 0xF2: return 0x95; // ò
+    case 0xF3: return 0xA2; // ó
+    case 0xF4: return 0x93; // ô
+    case 0xF6: return 0x94; // ö
+    case 0xF9: return 0x97; // ù
+    case 0xFA: return 0xA3; // ú
+    case 0xFB: return 0x96; // û
+    case 0xFC: return 0x81; // ü
+    case 0xC4: return 0x8E; // Ä
+    case 0xC5: return 0x8F; // Å
+    case 0xC7: return 0x80; // Ç
+    case 0xC9: return 0x90; // É
+    case 0xD1: return 0xA5; // Ñ
+    case 0xD6: return 0x99; // Ö
+    case 0xDC: return 0x9A; // Ü
+    case 0xC0: case 0xC1: case 0xC2: return 'A'; // À Á Â (not in the font)
+    case 0xC8: case 0xCA: case 0xCB: return 'E'; // È Ê Ë
+    case 0xCC: case 0xCD: case 0xCE: return 'I'; // Ì Í Î
+    case 0xD2: case 0xD3: case 0xD4: return 'O'; // Ò Ó Ô
+    case 0xD9: case 0xDA: case 0xDB: return 'U'; // Ù Ú Û
+    case 0xDF: return 0xE1; // ß
+    case 0xB0: return 0xF8; // °
+    case 0xA3: return 0x9C; // £
+    case 0xA1: return 0xAD; // ¡
+    case 0xBF: return 0xA8; // ¿
+    case 0x2018: case 0x2019: return '\''; // ‘ ’
+    case 0x201C: case 0x201D: return '"';  // “ ”
+    case 0x2013: case 0x2014: return '-';  // – —
+    case 0x2026: return '.';               // …
+    default: return '?';
+  }
+}
+
+// Convert UTF-8 text (as sent by the browser) to one byte per character
+// for the GFX font. out must be at least as big as in (output is never longer).
+static void utf8ToDisplay(const char *in, char *out, size_t outSize) {
+  const uint8_t *p = (const uint8_t *)in;
+  size_t o = 0;
+  while (*p && o < outSize - 1) {
+    uint32_t cp;
+    int extra;
+    if (*p < 0x80)                { cp = *p;        extra = 0; }
+    else if ((*p & 0xE0) == 0xC0) { cp = *p & 0x1F; extra = 1; }
+    else if ((*p & 0xF0) == 0xE0) { cp = *p & 0x0F; extra = 2; }
+    else if ((*p & 0xF8) == 0xF0) { cp = *p & 0x07; extra = 3; }
+    else                          { out[o++] = '?'; p++; continue; } // invalid lead byte
+    p++;
+    bool ok = true;
+    for (int i = 0; i < extra; i++) {
+      if ((*p & 0xC0) != 0x80) { ok = false; break; } // truncated sequence
+      cp = (cp << 6) | (*p & 0x3F);
+      p++;
+    }
+    out[o++] = ok ? (char)unicodeToCp437(cp) : '?';
+  }
+  out[o] = '\0';
+}
+
 // s is a plain C string: no String allocation on every frame
 void setString(const char *s, uint32_t color, bool scroll) {
     int len = strlen(s);
@@ -460,7 +538,10 @@ void show() {
       
       uint32_t color = hexToColor(userdata.color);
       
-      const char *s = userdata.text;
+      // UTF-8 from the portal -> font characters (accented letters)
+      static char displayText[sizeof(userdata.text)];
+      utf8ToDisplay(userdata.text, displayText, sizeof(displayText));
+      const char *s = displayText;
       if( userdata.effect[0] == 'x' ) {
         setString(s, color, false);
         flagUpdated = true;
@@ -559,6 +640,7 @@ void setup() {
   // LED matrix initialization
   initializePoints();
   matrix.begin();
+  matrix.cp437(true);  // correct CP437 mapping for characters >= 176 (e.g. °)
   matrix.setBrightness(atoi(userdata.brightness));
   matrix.clear();
   delay(500);
