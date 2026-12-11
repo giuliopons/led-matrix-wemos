@@ -18,6 +18,7 @@ const int MPU = 0x68;  // I2C address of the MPU-6050
 
 #define DATA_PIN D6
 #define BTN_PIN D7
+#define BTN_DEBOUNCE_MS 50   // the button must be stable this long to count
 
 #define NUM_PIXELS 512
 
@@ -483,16 +484,38 @@ void show() {
     
   }
 
+}
 
-  int x = digitalRead(BTN_PIN);
-  if( x == 0 ) {
-    Serial.println("Button pressed");
-    if(!AP_STATUS) {
-      Serial.println("Start AP");
-      startPortal();
-    }
+// Debounced button: returns true once, when the button goes from released
+// to pressed and stays pressed for BTN_DEBOUNCE_MS (INPUT_PULLUP: pressed = LOW)
+bool buttonPressed() {
+  static int lastReading = HIGH;     // last raw reading
+  static int stableState = HIGH;     // last debounced state
+  static unsigned long lastChange = 0;
+
+  int reading = digitalRead(BTN_PIN);
+  if (reading != lastReading) {
+    lastReading = reading;
+    lastChange = millis();
   }
+  if (millis() - lastChange >= BTN_DEBOUNCE_MS && reading != stableState) {
+    stableState = reading;
+    return stableState == LOW;
+  }
+  return false;
+}
 
+// Button toggles the portal: press to open, press again to close
+void checkButton() {
+  if (!buttonPressed()) return;
+  Serial.println("Button pressed");
+  if (!AP_STATUS) {
+    Serial.println("Start AP");
+    startPortal();
+  } else {
+    Serial.println("Stop AP");
+    requestPortalStop();
+  }
 }
 
 
@@ -567,6 +590,7 @@ void setup() {
 
 void loop() {
   static unsigned long nextFrame = 0;
+  checkButton();
   if (AP_STATUS) {
     // serve the portal on every pass, keep the display running between requests
     handlePortal();

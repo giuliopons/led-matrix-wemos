@@ -389,6 +389,12 @@ static void stopPortal() {
   connectToWifi();
 }
 
+// AP PORTAL: ask to close the portal (e.g. from the button).
+// The stop happens in handlePortal(), outside any request handler.
+void requestPortalStop() {
+  if (AP_STATUS) portalStopRequested = true;
+}
+
 // AP PORTAL: serve pending DNS/HTTP requests. Non-blocking, call it from loop()
 void handlePortal() {
   if (!AP_STATUS) return;

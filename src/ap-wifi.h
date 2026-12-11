@@ -98,3 +98,6 @@ void startPortal();
 
 // AP PORTAL: serve the portal, call it from loop() (non-blocking)
 void handlePortal();
+
+// AP PORTAL: ask to close the portal (done by the next handlePortal())
+void requestPortalStop();
