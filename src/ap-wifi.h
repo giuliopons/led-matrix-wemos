@@ -2,7 +2,7 @@
 #include <ESP8266mDNS.h>
 #include <DNSServer.h>
 #include <ESP8266WebServer.h>
-#include <main.h>
+#include "main.h"
 
 extern bool          WIFI_STATUS;          // global variable for wifi status
 extern bool          AP_STATUS;            // global variable for access point mode status
