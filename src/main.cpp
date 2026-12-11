@@ -20,6 +20,12 @@ const int MPU = 0x68;  // I2C address of the MPU-6050
 // Low-pass filter on the gravity direction: 0..1, lower = smoother but slower
 #define ACCEL_SMOOTHING 0.3
 
+// Dead zone on the gravity components (in g): this much is subtracted from
+// each component, smaller values become 0. Sensor noise and tiny tilts then
+// no longer push the pixels: without it, pixels on top of a pile kept
+// rolling left and right with the matrix vertical, and wandered when flat.
+#define GRAVITY_DEADZONE 0.1
+
 bool mpuOk = false;    // MPU-6050 answered at startup
 
 #include <Adafruit_GFX.h>
@@ -249,6 +255,14 @@ bool readAccelRaw() {
   return true;
 }
 
+// Soft dead zone: |v| <= dz -> 0, otherwise v moved towards 0 by dz
+// (no jump at the threshold)
+static float deadZone(float v, float dz) {
+  if (v > dz) return v - dz;
+  if (v < -dz) return v + dz;
+  return 0;
+}
+
 // Gravity direction on the matrix plane, filtered: gx, gy in -1..1
 // (1 = that axis points straight down). On a failed reading the last
 // filtered value is kept and false is returned; without MPU it stays 0.
@@ -324,8 +338,8 @@ void liquidPixels() {
   // Movement vector caused by the device tilt (no MPU: no movement)
   float gx, gy;
   readGravity(gx, gy);
-  float dx = -gx;
-  float dy = gy;
+  float dx = -deadZone(gx, GRAVITY_DEADZONE);
+  float dy = deadZone(gy, GRAVITY_DEADZONE);
 
   matrix.fillScreen(0);
 
