@@ -10,6 +10,18 @@
 
 const int MPU = 0x68;  // I2C address of the MPU-6050
 
+// Accelerometer zero offsets (raw units, 16384 = 1 g), subtracted from each
+// reading. To measure them: call calibrateMPU() with the matrix lying flat;
+// for Z subtract 16384 from the printed value.
+#define ACCEL_OFFSET_X  1090
+#define ACCEL_OFFSET_Y -1454
+#define ACCEL_OFFSET_Z   -10
+
+// Low-pass filter on the gravity direction: 0..1, lower = smoother but slower
+#define ACCEL_SMOOTHING 0.3
+
+bool mpuOk = false;    // MPU-6050 answered at startup
+
 #include <Adafruit_GFX.h>
 #include <Adafruit_NeoMatrix.h>
 #include <Adafruit_NeoPixel.h>
@@ -208,68 +220,80 @@ void pixelRun() {
 }
 
 
-// Compute Pitch and Roll angles
-float FunctionsPitchRoll(float A, float B, float C) {
-  float DatoA, DatoB, Value;
-
-  DatoA = A;
-  DatoB = (B * B) + (C * C);
-  DatoB = sqrt(DatoB);
-
-  Value = atan2(DatoA, DatoB);
-  Value = Value * 180 / 3.14;
-
-  return Value;
+// Read a big-endian 16-bit value from the I2C buffer. The two reads are in
+// separate statements: in "(Wire.read() << 8) | Wire.read()" C++ does not
+// guarantee which read happens first.
+static int16_t readWord() {
+  uint8_t hi = Wire.read();
+  uint8_t lo = Wire.read();
+  return (int16_t)((hi << 8) | lo);
 }
 
+// Read the raw accelerometer registers (6 bytes from ACCEL_XOUT_H) into
+// AcX, AcY, AcZ. Returns false if the MPU does not answer.
+bool readAccelRaw() {
+  Wire.beginTransmission(MPU);
+  Wire.write(0x3B);                                   // ACCEL_XOUT_H
+  if (Wire.endTransmission(false) != 0) return false;
+  if (Wire.requestFrom((uint8_t)MPU, (size_t)6, true) != 6) return false;
+  AcX = readWord();                                   // 0x3B, 0x3C
+  AcY = readWord();                                   // 0x3D, 0x3E
+  AcZ = readWord();                                   // 0x3F, 0x40
+  return true;
+}
+
+// Gravity direction on the matrix plane, filtered: gx, gy in -1..1
+// (1 = that axis points straight down). On a failed reading the last
+// filtered value is kept and false is returned; without MPU it stays 0.
+bool readGravity(float &gx, float &gy) {
+  static float fx = 0, fy = 0;
+  gx = fx;
+  gy = fy;
+  if (!mpuOk || !readAccelRaw()) return false;
+
+  float x = AcX - ACCEL_OFFSET_X;
+  float y = AcY - ACCEL_OFFSET_Y;
+  float z = AcZ - ACCEL_OFFSET_Z;
+  float norm = sqrt(x * x + y * y + z * z);
+  if (norm < 1000) return false;                      // implausible (< ~0.06 g)
+
+  // x/|a| is what sin(atan2(x, sqrt(y^2+z^2))) computed before, without
+  // the round trip through degrees and the int rounding
+  fx += ACCEL_SMOOTHING * (x / norm - fx);
+  fy += ACCEL_SMOOTHING * (y / norm - fy);
+  gx = fx;
+  gy = fy;
+  return true;
+}
+
+// Calibration helper (not called): with the matrix lying flat, prints the
+// average raw readings to copy into ACCEL_OFFSET_X/Y (Z: value - 16384)
 void calibrateMPU() {
-  
-  float offsetX = 0, offsetY = 0, offsetZ = 0;
+  long sumX = 0, sumY = 0, sumZ = 0;
+  int n = 0;
   for (int i = 0; i < 100; i++) {
-
-    Wire.beginTransmission(MPU);
-    Wire.write(0x3B); // starting with register 0x3B (ACCEL_XOUT_H)
-    Wire.endTransmission(false);
-    Wire.requestFrom((uint8_t)MPU,(size_t)14,true); // request a total of 14 registers
-    AcX=( Wire.read()<<8|Wire.read() ); // 0x3B (ACCEL_XOUT_H) & 0x3C (ACCEL_XOUT_L)
-    AcY=( Wire.read()<<8|Wire.read() ); // 0x3D (ACCEL_YOUT_H) & 0x3E (ACCEL_YOUT_L)
-    AcZ=( Wire.read()<<8|Wire.read() ) ; // 0x3F (ACCEL_ZOUT_H) & 0x40 (ACCEL_ZOUT_L)
-
-      offsetX += AcX;
-      offsetY += AcY;
-      offsetZ += AcZ;
-      delay(10); // Pause between readings
+    if (readAccelRaw()) {
+      sumX += AcX;
+      sumY += AcY;
+      sumZ += AcZ;
+      n++;
+    }
+    delay(10); // Pause between readings
   }
-  offsetX /= 100;
-  offsetY /= 100;
-  offsetZ /= 100;
-
-  Serial.println("offsetX: " + String(offsetX) + " offsetY: " + String(offsetY) + " offsetZ: " + String(offsetZ));
-
+  if (n == 0) {
+    Serial.println("calibrateMPU: no MPU readings");
+    return;
+  }
+  Serial.printf("offsetX: %ld offsetY: %ld offsetZ: %ld\n", sumX / n, sumY / n, sumZ / n);
 }
 
 
 void liquidPixels() {
-  Wire.beginTransmission(MPU);
-  Wire.write(0x3B); // starting with register 0x3B (ACCEL_XOUT_H)
-  Wire.endTransmission(false);
-  Wire.requestFrom((uint8_t)MPU,(size_t)14,true); // request a total of 14 registers
-  AcX=( Wire.read()<<8|Wire.read() ); // 0x3B (ACCEL_XOUT_H) & 0x3C (ACCEL_XOUT_L)
-  AcY=( Wire.read()<<8|Wire.read() ); // 0x3D (ACCEL_YOUT_H) & 0x3E (ACCEL_YOUT_L)
-  AcZ=( Wire.read()<<8|Wire.read() ) ; // 0x3F (ACCEL_ZOUT_H) & 0x40 (ACCEL_ZOUT_L)
-
-
-  float normX = AcX  - 1090;
-  float normY = AcY + 1454;
-  float normZ = AcZ + 10;
-
-  int Roll = int(FunctionsPitchRoll(normX, normY, normZ));   // Roll angle
-  int Pitch = int(FunctionsPitchRoll(normY, normX, normZ));  // Pitch angle
-
-
-  // Movement vector caused by the device tilt
-  float dx = -sin(Roll * PI / 180.0);
-  float dy = sin(Pitch * PI / 180.0);
+  // Movement vector caused by the device tilt (no MPU: no movement)
+  float gx, gy;
+  readGravity(gx, gy);
+  float dx = -gx;
+  float dy = gy;
 
   matrix.fillScreen(0);
 
@@ -683,7 +707,22 @@ void setup() {
   Wire.beginTransmission(MPU);
   Wire.write(0x6B);  // PWR_MGMT_1 register
   Wire.write(0);     // set to zero (wakes up the MPU-6050)
-  Wire.endTransmission(true);
+  mpuOk = (Wire.endTransmission(true) == 0);   // 0 = the MPU acknowledged
+  if (mpuOk) {
+    // CONFIG register: digital low-pass filter ~44 Hz, less noise
+    Wire.beginTransmission(MPU);
+    Wire.write(0x1A);
+    Wire.write(0x03);
+    Wire.endTransmission(true);
+    // WHO_AM_I, for information (0x68 on a genuine MPU-6050, clones differ)
+    Wire.beginTransmission(MPU);
+    Wire.write(0x75);
+    Wire.endTransmission(false);
+    Wire.requestFrom((uint8_t)MPU, (size_t)1, true);
+    Serial.printf("MPU-6050 found, WHO_AM_I = 0x%02X\n", Wire.read());
+  } else {
+    Serial.println("MPU-6050 not found: liquid pixels will not move");
+  }
 
   // read data from EEPROM
   readUserData();
