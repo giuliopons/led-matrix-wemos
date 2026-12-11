@@ -125,6 +125,30 @@ void readUserData(){
 // -----------------------------------------------------
 
 
+// Escape a value before putting it into an HTML page.
+// < > & " ' would break the page (e.g. text with " inside value="#text#"),
+// # is escaped so a value containing a placeholder (e.g. "#effect#")
+// is not replaced again by the following replacements.
+static String htmlEscape(const String &in) {
+    String out;
+    out.reserve(in.length() + 16);
+    for (size_t i = 0; i < in.length(); i++) {
+        char c = in[i];
+        switch (c) {
+            case '&':  out += F("&amp;");  break;
+            case '<':  out += F("&lt;");   break;
+            case '>':  out += F("&gt;");   break;
+            case '"':  out += F("&quot;"); break;
+            case '\'': out += F("&#39;");  break;
+            case '#':  out += F("&#35;");  break;
+            default:   out += c;
+        }
+    }
+    return out;
+}
+
+// Serve a file from LittleFS. Each keys[i] placeholder is replaced with
+// values[i], HTML-escaped.
 void handleFile(String path, String keys[], String values[], size_t numReplacements) {
     File file = LittleFS.open(path, "r");
     if (!file) {
@@ -162,7 +186,7 @@ void handleFile(String path, String keys[], String values[], size_t numReplaceme
     file.close();
 
     for (size_t i = 0; i < numReplacements; i++) {
-        content.replace(keys[i], values[i]);
+        content.replace(keys[i], htmlEscape(values[i]));
     }
 
     webServer.send(200, contentType, content);
