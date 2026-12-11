@@ -31,6 +31,19 @@ const int MPU = 0x68;  // I2C address of the MPU-6050
 // 0 = normal effect: pixels colored by speed.
 #define LIQUID_DEBUG 1
 
+// Liquid pixels fix A: 1 = a pixel touching a wall (and a new pixel) is put
+// at the center of its cell instead of on the cell edge. With 0 (original)
+// a pixel on the left/top wall sits at x/y = 0.0 and must gain a whole cell
+// to leave it, while one on the right/bottom wall sits at 31.0/15.0 and
+// leaves with any tiny movement: two walls hold pixels, two release them.
+#define LIQUID_FIX_WALLS 1
+
+#if LIQUID_FIX_WALLS
+#define CELL_POS 0.5    // position inside the cell: center
+#else
+#define CELL_POS 0.0    // original: cell edge
+#endif
+
 
 // Text frame time in ms (pause after each frame): higher = slower scroll.
 // Used both with the portal closed and open.
@@ -88,8 +101,8 @@ void initializePoints() {
     do {
       isUnique = true;
       // Generate random x and y values
-      points[i].x = random(0, MATRIX_WIDTH );
-      points[i].y = random(0, MATRIX_HEIGHT);
+      points[i].x = random(0, MATRIX_WIDTH ) + CELL_POS;
+      points[i].y = random(0, MATRIX_HEIGHT) + CELL_POS;
       points[i].px = points[i].x; // float to int cast
       points[i].py = points[i].y;
       points[i].vx = 0;
@@ -313,26 +326,26 @@ void liquidPixels() {
         points[i].vx = -points[i].vx * BORDER_FRICTION;
         if( abs(points[i].vx) < MIN_VELOCITY) points[i].vx = 0;
         ntx = 31;
-        tx = 31;
+        tx = 31 + CELL_POS;
       }
       if (ntx < 0) {
         points[i].vx = -points[i].vx * BORDER_FRICTION;
         if( abs(points[i].vx) < MIN_VELOCITY) points[i].vx = 0;
         ntx=0;
-        tx = 0;
+        tx = 0 + CELL_POS;
       }
 
       if (nty > 15) {
         points[i].vy = -points[i].vy * BORDER_FRICTION;
         if( abs(points[i].vy) < MIN_VELOCITY) points[i].vy = 0;
         nty = 15;
-        ty = 15;
+        ty = 15 + CELL_POS;
       }
       if (nty < 0) {
         points[i].vy = -points[i].vy * BORDER_FRICTION;
         if( abs(points[i].vy) < MIN_VELOCITY) points[i].vy = 0;
         nty = 0;
-        ty = 0;
+        ty = 0 + CELL_POS;
 
       }
       
