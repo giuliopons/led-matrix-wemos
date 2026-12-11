@@ -368,14 +368,16 @@ void liquidPixels() {
 }
 
 int scrollXpos = 32767;
-void setString(String s, uint32_t color, bool scroll) {
+// s is a plain C string: no String allocation on every frame
+void setString(const char *s, uint32_t color, bool scroll) {
+    int len = strlen(s);
     // char per line
     matrix.setTextSize(1);
     matrix.setTextColor( color );
     matrix.clear();
-    if(s.length()*6 <= MATRIX_WIDTH) {
+    if(len*6 <= MATRIX_WIDTH) {
       // short text
-      int totPix = 6*s.length();
+      int totPix = 6*len;
       int px = (MATRIX_WIDTH - totPix ) / 2;
       matrix.setCursor(px, MATRIX_HEIGHT/2 - 4 );
       matrix.print( s );
@@ -390,7 +392,7 @@ void setString(String s, uint32_t color, bool scroll) {
       } else {
         // scrolling
         matrix.setTextWrap(false);
-        int totScroll = 6*s.length();
+        int totScroll = 6*len;
         if(scrollXpos == 32767) {
           scrollXpos = MATRIX_WIDTH;
         }
@@ -424,15 +426,24 @@ void resetFlag(int i) {
   }
 }
 
-// Convert a hex color string (#RRGGBB) to a matrix color
-uint32_t hexToColor(const String &hexColor) {
+// Parse two hex digits (e.g. "A0") into a byte
+static uint8_t hexByte(const char *p) {
+    char buf[3] = { p[0], p[1], '\0' };
+    return (uint8_t)strtol(buf, nullptr, 16);
+}
+
+// Convert a hex color string (#RRGGBB) to a matrix color.
+// Works on the C string directly: no String allocation on every frame.
+// userdata.color is validated as #RRGGBB when read/saved (see ap-wifi.cpp).
+uint32_t hexToColor(const char *hexColor) {
     // Strip the leading '#', if present
-    String cleanHex = hexColor.startsWith("#") ? hexColor.substring(1) : hexColor;
+    if (hexColor[0] == '#') hexColor++;
+    if (strlen(hexColor) < 6) return matrix.Color(255, 255, 255);
 
     // Parse RGB components
-    uint8_t r = strtol(cleanHex.substring(0, 2).c_str(), nullptr, 16);
-    uint8_t g = strtol(cleanHex.substring(2, 4).c_str(), nullptr, 16);
-    uint8_t b = strtol(cleanHex.substring(4, 6).c_str(), nullptr, 16);
+    uint8_t r = hexByte(hexColor);
+    uint8_t g = hexByte(hexColor + 2);
+    uint8_t b = hexByte(hexColor + 4);
 
     // Use the library Color() function
     return matrix.Color(r, g, b);
@@ -449,7 +460,7 @@ void show() {
       
       uint32_t color = hexToColor(userdata.color);
       
-      String s = String(userdata.text);
+      const char *s = userdata.text;
       if( userdata.effect[0] == 'x' ) {
         setString(s, color, false);
         flagUpdated = true;
