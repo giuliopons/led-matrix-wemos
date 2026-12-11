@@ -118,20 +118,14 @@ uint16_t calculateColor(float vx, float vy) {
 }
 
 
-//
-// LEDs in the global strip
-uint32_t leds[NUM_PIXELS];
-
 // Setup variables for the rainbow effect
 uint8_t hue = 0;
 
 void rainbowEffect() {
     // Ciclo attraverso tutti i LED della striscia
     for (int i = 0; i < NUM_PIXELS; i++) {
-        leds[i] = matrix.ColorHSV( hue * (255.0*i / NUM_PIXELS), 255, atoi(userdata.brightness) );
+        matrix.setPixelColor(i, matrix.ColorHSV( hue * (255.0*i / NUM_PIXELS), 255, atoi(userdata.brightness) ));
     }
-
-    for(int j=0; j<NUM_PIXELS; j++) matrix.setPixelColor(j, leds[j]);
     matrix.show();  // Mostra i colori sulla striscia
     hue++;           // Incrementa la tonalità per creare l'effetto di movimento
     delay(10);  // Ritardo per controllare la velocità dell'effetto
@@ -193,19 +187,15 @@ void Fire(int FlameHeight, int Sparks, int DelayDuration) {
     matrix.drawPixel(0,MATRIX_HEIGHT - j, setPixelHeatColor(heat[0][j]));
   }
   
-  // for(int j=0; j<NUM_PIXELS; j++) matrix.setPixelColor(j, leds[j]);
   matrix.show();
   delay(DelayDuration);
 }
 
 
 void pixelRun() {
-  for(int i = 0; i < NUM_PIXELS; i++) {
-    leds[i] = 0;
-  }
+  matrix.clear();
   int k = (millis() / 50) % NUM_PIXELS;
-  leds[k] = Adafruit_NeoPixel::Color(255,255,255);
-  for(int j=0; j<NUM_PIXELS; j++) matrix.setPixelColor(j, leds[j]);
+  matrix.setPixelColor(k, Adafruit_NeoPixel::Color(255,255,255));
   matrix.show();
 }
 
