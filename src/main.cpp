@@ -31,6 +31,9 @@ const int MPU = 0x68;  // I2C address of the MPU-6050
 // Used both with the portal closed and open.
 #define TEXT_FRAME_MS 70
 
+// Fixed text too long for one line: one word at a time, for this long (ms)
+#define WORD_TIME_MS 2000
+
 #define FRICTION 0.85
 #define BORDER_FRICTION 0.5
 #define MIN_VELOCITY 1
@@ -492,11 +495,57 @@ void setString(const char *s, uint32_t color, bool scroll) {
     } 
 }
 
+// Word-by-word display state (fixed text that does not fit on one line)
+static int wordIndex = 0;              // next word to show
+static unsigned long nextWordAt = 0;   // millis() when the next word is due
+
+// Copy word number n (0-based, words separated by spaces) of s into out.
+// Returns false if s has fewer than n+1 words.
+static bool getWord(const char *s, int n, char *out, size_t outSize) {
+  int i = 0;
+  while (*s) {
+    while (*s == ' ') s++;              // skip spaces before the word
+    if (!*s) break;
+    const char *start = s;
+    while (*s && *s != ' ') s++;        // find the end of the word
+    if (i == n) {
+      size_t len = s - start;
+      if (len >= outSize) len = outSize - 1;
+      memcpy(out, start, len);
+      out[len] = '\0';
+      return true;
+    }
+    i++;
+  }
+  return false;
+}
+
+// Show s one word at a time, each for WORD_TIME_MS, then start over.
+// A word that does not fit on one line wraps on two lines like before
+// (setString without scroll); what does not fit in two lines is cut.
+static void showWords(const char *s, uint32_t color) {
+  if ((long)(millis() - nextWordAt) < 0) return;  // current word still on
+  nextWordAt = millis() + WORD_TIME_MS;
+
+  char word[sizeof(userdata.text)];
+  if (!getWord(s, wordIndex, word, sizeof(word))) {
+    wordIndex = 0;                                 // end of text: start over
+    if (!getWord(s, 0, word, sizeof(word))) {      // no words at all
+      matrix.clear();
+      matrix.show();
+      return;
+    }
+  }
+  setString(word, color, false);
+  wordIndex++;
+}
 
 void resetFlag(int i) {
   Serial.println("resetFlag = " + String(i));
   if( i == 5) {
     flagUpdated = false;
+    wordIndex = 0;                // new settings: words start from the first
+    nextWordAt = millis();
     Serial.println("flagUpdated reset");
     matrix.clear();
     matrix.setBrightness(atoi(userdata.brightness));
@@ -543,8 +592,15 @@ void show() {
       utf8ToDisplay(userdata.text, displayText, sizeof(displayText));
       const char *s = displayText;
       if( userdata.effect[0] == 'x' ) {
-        setString(s, color, false);
-        flagUpdated = true;
+        if (strlen(s) * 6 <= MATRIX_WIDTH) {
+          // fits on one line: draw once, centered
+          setString(s, color, false);
+          flagUpdated = true;
+        } else {
+          // too long: one word at a time
+          showWords(s, color);
+          flagUpdated = false;
+        }
         if(!AP_STATUS) { delay(TEXT_FRAME_MS);  }
       } else {
         // scroll
