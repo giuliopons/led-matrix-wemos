@@ -10,24 +10,6 @@
 
 const int MPU = 0x68;  // I2C address of the MPU-6050
 
-// Accelerometer zero offsets (raw units, 16384 = 1 g), subtracted from each
-// reading. To measure them: call calibrateMPU() with the matrix lying flat;
-// for Z subtract 16384 from the printed value.
-#define ACCEL_OFFSET_X  1090
-#define ACCEL_OFFSET_Y -1454
-#define ACCEL_OFFSET_Z   -10
-
-// Low-pass filter on the gravity direction: 0..1, lower = smoother but slower
-#define ACCEL_SMOOTHING 0.3
-
-// Dead zone on the gravity components (in g): this much is subtracted from
-// each component, smaller values become 0. Sensor noise and tiny tilts then
-// no longer push the pixels: without it, pixels on top of a pile kept
-// rolling left and right with the matrix vertical, and wandered when flat.
-#define GRAVITY_DEADZONE 0.1
-
-bool mpuOk = false;    // MPU-6050 answered at startup
-
 #include <Adafruit_GFX.h>
 #include <Adafruit_NeoMatrix.h>
 #include <Adafruit_NeoPixel.h>
@@ -52,20 +34,9 @@ bool mpuOk = false;    // MPU-6050 answered at startup
 // Fixed text too long for one line: one word at a time, for this long (ms)
 #define WORD_TIME_MS 2000
 
-#define FRICTION 0.85          // velocity damping applied every frame
-#define BORDER_FRICTION 0.5    // speed kept (reversed) after hitting a wall or a pixel
-#define MIN_VELOCITY 1         // after a hit, slower components are set to 0
-
-// Maximum speed of a liquid pixel, in cells per frame. Must stay <= 1: a
-// faster pixel jumps over the cells in between and passes through others.
-// Without this cap, v = (v + g) * FRICTION reaches ~5.7 cells/frame when the
-// matrix is vertical (g ~ 1), which made the effect unstable.
-#define MAX_SPEED 1.0
-
-// Physics steps per frame. Each step moves a pixel at most MAX_SPEED cells
-// with full collision checks, so pixels can travel up to PHYSICS_STEPS cells
-// per frame (fast falls) without passing through each other.
-#define PHYSICS_STEPS 4
+#define FRICTION 0.85
+#define BORDER_FRICTION 0.5
+#define MIN_VELOCITY 1
 
 // Example for NeoPixel Shield.  In this application we'd like to use it
 // as a 5x8 tall matrix, with the USB port positioned at the top of the
@@ -138,12 +109,11 @@ uint16_t calculateColor(float vx, float vy) {
   // Squared speed
   float speedSq = vx * vx + vy * vy;
   
-  // Maximum squared speed (speed is capped at MAX_SPEED)
-  float maxSpeedSq = MAX_SPEED * MAX_SPEED;
+  // Maximum expected squared speed
+  float maxSpeedSq = 15.0; // Squared maximum speed
 
-  // Normalize squared speed to 0..255, in float: map() works on long and
-  // would truncate every speed below 1 to 0
-  uint8_t normalizedSpeed = constrain(speedSq / maxSpeedSq * 255.0, 0, 255);
+  // Normalize squared speed to 0..255
+  uint8_t normalizedSpeed =  constrain(map(speedSq, 0, maxSpeedSq, 0, 255),0,255);
 
   // Color depends on speed:
   // mostly blue when slow, mostly red when fast
@@ -238,191 +208,158 @@ void pixelRun() {
 }
 
 
-// Read a big-endian 16-bit value from the I2C buffer. The two reads are in
-// separate statements: in "(Wire.read() << 8) | Wire.read()" C++ does not
-// guarantee which read happens first.
-static int16_t readWord() {
-  uint8_t hi = Wire.read();
-  uint8_t lo = Wire.read();
-  return (int16_t)((hi << 8) | lo);
+// Compute Pitch and Roll angles
+float FunctionsPitchRoll(float A, float B, float C) {
+  float DatoA, DatoB, Value;
+
+  DatoA = A;
+  DatoB = (B * B) + (C * C);
+  DatoB = sqrt(DatoB);
+
+  Value = atan2(DatoA, DatoB);
+  Value = Value * 180 / 3.14;
+
+  return Value;
 }
 
-// Read the raw accelerometer registers (6 bytes from ACCEL_XOUT_H) into
-// AcX, AcY, AcZ. Returns false if the MPU does not answer.
-bool readAccelRaw() {
-  Wire.beginTransmission(MPU);
-  Wire.write(0x3B);                                   // ACCEL_XOUT_H
-  if (Wire.endTransmission(false) != 0) return false;
-  if (Wire.requestFrom((uint8_t)MPU, (size_t)6, true) != 6) return false;
-  AcX = readWord();                                   // 0x3B, 0x3C
-  AcY = readWord();                                   // 0x3D, 0x3E
-  AcZ = readWord();                                   // 0x3F, 0x40
-  return true;
-}
-
-// Soft dead zone: |v| <= dz -> 0, otherwise v moved towards 0 by dz
-// (no jump at the threshold)
-static float deadZone(float v, float dz) {
-  if (v > dz) return v - dz;
-  if (v < -dz) return v + dz;
-  return 0;
-}
-
-// Gravity direction on the matrix plane, filtered: gx, gy in -1..1
-// (1 = that axis points straight down). On a failed reading the last
-// filtered value is kept and false is returned; without MPU it stays 0.
-bool readGravity(float &gx, float &gy) {
-  static float fx = 0, fy = 0;
-  gx = fx;
-  gy = fy;
-  if (!mpuOk || !readAccelRaw()) return false;
-
-  float x = AcX - ACCEL_OFFSET_X;
-  float y = AcY - ACCEL_OFFSET_Y;
-  float z = AcZ - ACCEL_OFFSET_Z;
-  float norm = sqrt(x * x + y * y + z * z);
-  if (norm < 1000) return false;                      // implausible (< ~0.06 g)
-
-  // x/|a| is what sin(atan2(x, sqrt(y^2+z^2))) computed before, without
-  // the round trip through degrees and the int rounding
-  fx += ACCEL_SMOOTHING * (x / norm - fx);
-  fy += ACCEL_SMOOTHING * (y / norm - fy);
-  gx = fx;
-  gy = fy;
-  return true;
-}
-
-// Calibration helper (not called): with the matrix lying flat, prints the
-// average raw readings to copy into ACCEL_OFFSET_X/Y (Z: value - 16384)
 void calibrateMPU() {
-  long sumX = 0, sumY = 0, sumZ = 0;
-  int n = 0;
+  
+  float offsetX = 0, offsetY = 0, offsetZ = 0;
   for (int i = 0; i < 100; i++) {
-    if (readAccelRaw()) {
-      sumX += AcX;
-      sumY += AcY;
-      sumZ += AcZ;
-      n++;
-    }
-    delay(10); // Pause between readings
+
+    Wire.beginTransmission(MPU);
+    Wire.write(0x3B); // starting with register 0x3B (ACCEL_XOUT_H)
+    Wire.endTransmission(false);
+    Wire.requestFrom((uint8_t)MPU,(size_t)14,true); // request a total of 14 registers
+    AcX=( Wire.read()<<8|Wire.read() ); // 0x3B (ACCEL_XOUT_H) & 0x3C (ACCEL_XOUT_L)
+    AcY=( Wire.read()<<8|Wire.read() ); // 0x3D (ACCEL_YOUT_H) & 0x3E (ACCEL_YOUT_L)
+    AcZ=( Wire.read()<<8|Wire.read() ) ; // 0x3F (ACCEL_ZOUT_H) & 0x40 (ACCEL_ZOUT_L)
+
+      offsetX += AcX;
+      offsetY += AcY;
+      offsetZ += AcZ;
+      delay(10); // Pause between readings
   }
-  if (n == 0) {
-    Serial.println("calibrateMPU: no MPU readings");
-    return;
-  }
-  Serial.printf("offsetX: %ld offsetY: %ld offsetZ: %ld\n", sumX / n, sumY / n, sumZ / n);
+  offsetX /= 100;
+  offsetY /= 100;
+  offsetZ /= 100;
+
+  Serial.println("offsetX: " + String(offsetX) + " offsetY: " + String(offsetY) + " offsetZ: " + String(offsetZ));
+
 }
 
-
-// Liquid pixels helpers -------------------------------------------------
-
-// true if (cx, cy) is inside the matrix and no pixel is there
-static bool cellFree(int cx, int cy) {
-  return cx >= 0 && cx < MATRIX_WIDTH && cy >= 0 && cy < MATRIX_HEIGHT
-         && occupancy[cx][cy] == -1;
-}
-
-// velocity component after hitting a wall or another pixel:
-// reversed and reduced, set to 0 when too slow
-static float bounce(float v) {
-  v = -v * BORDER_FRICTION;
-  return fabs(v) < MIN_VELOCITY ? 0 : v;
-}
-
-// move pixel i to cell (cx, cy), at sub-cell position (nx, ny)
-static void movePoint(int i, int cx, int cy, float nx, float ny) {
-  occupancy[points[i].px][points[i].py] = -1;
-  points[i].x = nx;
-  points[i].y = ny;
-  points[i].px = cx;
-  points[i].py = cy;
-  occupancy[cx][cy] = i;
-}
-
-// One physics step: gravity, speed cap, walls, collisions and sliding
-static void stepLiquid(float dx, float dy) {
-  for (int i = 0; i < DOTS; i++) {
-    Point &p = points[i];
-
-    // gravity is applied every frame, also against walls and other pixels
-    p.vx = (p.vx + dx) * FRICTION;
-    p.vy = (p.vy + dy) * FRICTION;
-
-    // cap the speed before moving: at most one cell per frame
-    float speed = sqrt(p.vx * p.vx + p.vy * p.vy);
-    if (speed > MAX_SPEED) {
-      p.vx *= MAX_SPEED / speed;
-      p.vy *= MAX_SPEED / speed;
-    }
-
-    // target position, kept inside the matrix: hitting a wall bounces/stops
-    float tx = p.x + p.vx;
-    float ty = p.y + p.vy;
-    if (tx < 0)                      { tx = 0;                p.vx = bounce(p.vx); }
-    else if (tx > MATRIX_WIDTH - 1)  { tx = MATRIX_WIDTH - 1;  p.vx = bounce(p.vx); }
-    if (ty < 0)                      { ty = 0;                p.vy = bounce(p.vy); }
-    else if (ty > MATRIX_HEIGHT - 1) { ty = MATRIX_HEIGHT - 1; p.vy = bounce(p.vy); }
-
-    // target cell (tx, ty >= 0 here, so the cast is a floor)
-    int cx = (int)tx;
-    int cy = (int)ty;
-
-    // still in the same cell: just update the sub-cell position
-    if (cx == p.px && cy == p.py) {
-      p.x = tx;
-      p.y = ty;
-      continue;
-    }
-
-    // target cell free: move
-    if (cellFree(cx, cy)) {
-      movePoint(i, cx, cy, tx, ty);
-      continue;
-    }
-
-    // target cell occupied: try to slide around the obstacle
-    bool movX = (cx != p.px);
-    bool movY = (cy != p.py);
-
-    if (movX && movY) {
-      // diagonal move blocked: move along one axis only, faster axis first;
-      // the velocity on the blocked axis bounces/stops
-      if (fabs(p.vx) >= fabs(p.vy)) {
-        if (cellFree(cx, p.py)) { p.vy = bounce(p.vy); movePoint(i, cx, p.py, tx, p.y); continue; }
-        if (cellFree(p.px, cy)) { p.vx = bounce(p.vx); movePoint(i, p.px, cy, p.x, ty); continue; }
-      } else {
-        if (cellFree(p.px, cy)) { p.vx = bounce(p.vx); movePoint(i, p.px, cy, p.x, ty); continue; }
-        if (cellFree(cx, p.py)) { p.vy = bounce(p.vy); movePoint(i, cx, p.py, tx, p.y); continue; }
-      }
-    } else {
-      // straight move blocked: try the two diagonal cells ahead, in random
-      // order, so piles spread out like a liquid instead of stacking in columns
-      int ax, ay, bx, by;
-      if (movX) { ax = bx = cx;  ay = p.py - 1;  by = p.py + 1; }
-      else      { ay = by = cy;  ax = p.px - 1;  bx = p.px + 1; }
-      if (random(2)) { int t = ax; ax = bx; bx = t; t = ay; ay = by; by = t; }
-      if (cellFree(ax, ay)) { movePoint(i, ax, ay, movX ? tx : ax + 0.5, movY ? ty : ay + 0.5); continue; }
-      if (cellFree(bx, by)) { movePoint(i, bx, by, movX ? tx : bx + 0.5, movY ? ty : by + 0.5); continue; }
-    }
-
-    // completely blocked: stay, the moving components bounce/stop
-    if (movX) p.vx = bounce(p.vx);
-    if (movY) p.vy = bounce(p.vy);
-  }
-}
 
 void liquidPixels() {
-  // Movement vector caused by the device tilt (no MPU: no movement)
-  float gx, gy;
-  readGravity(gx, gy);
-  float dx = -deadZone(gx, GRAVITY_DEADZONE);
-  float dy = deadZone(gy, GRAVITY_DEADZONE);
+  Wire.beginTransmission(MPU);
+  Wire.write(0x3B); // starting with register 0x3B (ACCEL_XOUT_H)
+  Wire.endTransmission(false);
+  Wire.requestFrom((uint8_t)MPU,(size_t)14,true); // request a total of 14 registers
+  AcX=( Wire.read()<<8|Wire.read() ); // 0x3B (ACCEL_XOUT_H) & 0x3C (ACCEL_XOUT_L)
+  AcY=( Wire.read()<<8|Wire.read() ); // 0x3D (ACCEL_YOUT_H) & 0x3E (ACCEL_YOUT_L)
+  AcZ=( Wire.read()<<8|Wire.read() ) ; // 0x3F (ACCEL_ZOUT_H) & 0x40 (ACCEL_ZOUT_L)
+
+
+  float normX = AcX  - 1090;
+  float normY = AcY + 1454;
+  float normZ = AcZ + 10;
+
+  int Roll = int(FunctionsPitchRoll(normX, normY, normZ));   // Roll angle
+  int Pitch = int(FunctionsPitchRoll(normY, normX, normZ));  // Pitch angle
+
+
+  // Movement vector caused by the device tilt
+  float dx = -sin(Roll * PI / 180.0);
+  float dy = sin(Pitch * PI / 180.0);
 
   matrix.fillScreen(0);
 
-  // several physics steps per frame, one drawing
-  for (int step = 0; step < PHYSICS_STEPS; step++) {
-    stepLiquid(dx, dy);
+  
+  for (int i = 0; i < DOTS; i++) {
+
+    float tx = points[i].x + points[i].vx;
+    float ty = points[i].y + points[i].vy;
+
+    // new position to check
+    int ntx = trunc(tx);
+    int nty = trunc(ty);
+
+    bool border=false;
+    if (ntx<0 || ntx>31 || nty<0 || nty>15) {
+      // border collision
+      border= true;
+
+      if (ntx > 31) {
+        points[i].vx = -points[i].vx * BORDER_FRICTION;
+        if( abs(points[i].vx) < MIN_VELOCITY) points[i].vx = 0;
+        ntx = 31;
+        tx = 31;
+      }
+      if (ntx < 0) {
+        points[i].vx = -points[i].vx * BORDER_FRICTION;
+        if( abs(points[i].vx) < MIN_VELOCITY) points[i].vx = 0;
+        ntx=0;
+        tx = 0;
+      }
+
+      if (nty > 15) {
+        points[i].vy = -points[i].vy * BORDER_FRICTION;
+        if( abs(points[i].vy) < MIN_VELOCITY) points[i].vy = 0;
+        nty = 15;
+        ty = 15;
+      }
+      if (nty < 0) {
+        points[i].vy = -points[i].vy * BORDER_FRICTION;
+        if( abs(points[i].vy) < MIN_VELOCITY) points[i].vy = 0;
+        nty = 0;
+        ty = 0;
+
+      }
+      
+
+    }
+
+
+    if(-1 != occupancy[ntx][nty] && occupancy[ntx][nty] != i) {
+      // collision
+      
+      int j = occupancy[ntx][nty];
+
+      if (j >= 0 && j < DOTS) {
+
+        // CALC relative velocity for collision
+        float Dvx= points[j].vx  -points[i].vx;
+        float Dvy= points[j].vy  -points[i].vy;
+
+        points[i].vx = (points[i].vx + Dvx)* FRICTION ;
+        points[i].vy = (points[i].vy + Dvy)* FRICTION ;
+        
+        points[j].vx = (points[j].vx  - Dvx) * FRICTION;
+        points[j].vy = (points[j].vy  - Dvy) * FRICTION;          
+        
+      }
+
+    } else {
+      
+      // free
+      if(!border) {
+        points[i].vy = (points[i].vy  + dy)* FRICTION;
+        points[i].vx = (points[i].vx  + dx)* FRICTION;
+
+      }
+    }
+
+
+    if ( (-1 == occupancy[ntx][nty] || occupancy[ntx][nty] == i) ) {
+      occupancy[points[i].px][points[i].py] = -1;
+      // free, new position is available
+      points[i].x = tx;
+      points[i].y = ty;
+      points[i].px = ntx;
+      points[i].py = nty;
+      occupancy[ntx][nty] = i;
+    }
+
+
   }
 
   for (int i = 0; i < DOTS; i++) {
@@ -746,22 +683,7 @@ void setup() {
   Wire.beginTransmission(MPU);
   Wire.write(0x6B);  // PWR_MGMT_1 register
   Wire.write(0);     // set to zero (wakes up the MPU-6050)
-  mpuOk = (Wire.endTransmission(true) == 0);   // 0 = the MPU acknowledged
-  if (mpuOk) {
-    // CONFIG register: digital low-pass filter ~44 Hz, less noise
-    Wire.beginTransmission(MPU);
-    Wire.write(0x1A);
-    Wire.write(0x03);
-    Wire.endTransmission(true);
-    // WHO_AM_I, for information (0x68 on a genuine MPU-6050, clones differ)
-    Wire.beginTransmission(MPU);
-    Wire.write(0x75);
-    Wire.endTransmission(false);
-    Wire.requestFrom((uint8_t)MPU, (size_t)1, true);
-    Serial.printf("MPU-6050 found, WHO_AM_I = 0x%02X\n", Wire.read());
-  } else {
-    Serial.println("MPU-6050 not found: liquid pixels will not move");
-  }
+  Wire.endTransmission(true);
 
   // read data from EEPROM
   readUserData();
