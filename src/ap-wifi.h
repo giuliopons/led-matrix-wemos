@@ -55,11 +55,6 @@ extern ESP8266WebServer webServer;
 
 String projectName();
 
-// Define the type for the callback function
-#include <functional>
-// std::function for flexibility
-typedef std::function<void()> CallbackFunction;
-
 // SPIFFS AND EEPROM FUNCTIONS
 // -----------------------------------------------------
 
@@ -86,7 +81,6 @@ void handleCSS();
 void handleFormWifiSetup();
 
 // AP PORTAL: another form for more settings
-// void handleFormSettings(CallbackFunction callback = NULL);
 void handleFormSettings();
 
 
@@ -94,10 +88,13 @@ void handleFormSettings();
 boolean tryWifi(int sec);
 
 // Connect to wifi, tries multiple "times", if fail and startSetupPortal is true launch AP portal
-void connectToWifi(int times = 3, bool startSetupPortal = false, CallbackFunction callback= NULL);
+void connectToWifi(int times = 3, bool startSetupPortal = false);
 
 // AP PORTAL: handle stop AP url
 void handleStopAP();
 
-// AP PORTAL: setup the portal
-void setupPortal(CallbackFunction callback= NULL);
+// AP PORTAL: start the portal (non-blocking)
+void startPortal();
+
+// AP PORTAL: serve the portal, call it from loop() (non-blocking)
+void handlePortal();

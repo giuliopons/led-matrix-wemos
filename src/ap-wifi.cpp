@@ -7,6 +7,7 @@
 
 bool          WIFI_STATUS = false;                 // global variable for wifi status
 bool          AP_STATUS = false;            // global variable for access point mode status
+static bool   portalStopRequested = false;  // set by /stopap, handled by handlePortal()
 
 
 // FS AND EEPROM LIBRARIES
@@ -275,14 +276,14 @@ boolean tryWifi(int sec) {
 }
 
 // Connect to wifi, tries multiple "times", if fail and startSetupPortal is true launch AP portal
-void connectToWifi(int times, bool startSetupPortal, CallbackFunction callback) {
+void connectToWifi(int times, bool startSetupPortal) {
   int i =0;
   while(i<times && WIFI_STATUS==false) {
     WIFI_STATUS = tryWifi(10);
     i++;
   }
   if(!WIFI_STATUS) {
-    if(startSetupPortal) setupPortal( callback );
+    if(startSetupPortal) startPortal();
     Serial.println("WIFI not found");
   } else {
     Serial.println("WIFI OK");
@@ -304,9 +305,9 @@ void handleStopAP(){
         "Access point stopped."
     };
     handleFile("/generic.html", keys,values, 2);
-    WiFi.softAPdisconnect(true);
-    AP_STATUS = false;
-    connectToWifi();
+    // the portal cannot be stopped from inside one of its own handlers:
+    // handlePortal() does it after handleClient() returns
+    portalStopRequested = true;
 }
 
 // AP PORTAL: register web server routes (first time only)
@@ -344,10 +345,12 @@ static void registerPortalRoutes() {
   webServer.on("/stopap",  handleStopAP);             // STOP AP
 }
 
-// AP PORTAL: setup the portal
-// callback is a function which is called repeatedly during the portal
-void setupPortal(CallbackFunction callback) {
-    
+// AP PORTAL: start access point, DNS and web server, then return immediately.
+// The portal is served by handlePortal(), called from loop(), so the display
+// keeps running while the portal is open.
+void startPortal() {
+  if (AP_STATUS) return;
+
   Serial.println("");
   Serial.println("Start access point");
   AP_STATUS = true;
@@ -369,28 +372,27 @@ void setupPortal(CallbackFunction callback) {
   // provided IP to all DNS request
   dnsServer.start(53, "*", apIP);
   
+  portalStopRequested = false;
   webServer.begin();
   Serial.println("WEB SERVER STARTED");
+}
 
-  // never ending loop waiting access point configuration     
-  unsigned long timer = millis() + 70;
-  while(AP_STATUS){
-    delay(10);
-    dnsServer.processNextRequest();
-    webServer.handleClient();
-    
-    if(millis() > timer) {
-      timer = millis() + 70;
-      if( callback != NULL ) {
-        // keep the display updated while the portal is open
-        callback();
-      }
-    }
-  }
-
-  // leaving the portal (/stopap): stop web server and DNS,
-  // so they restart cleanly next time
+// AP PORTAL: stop web server, DNS and access point
+static void stopPortal() {
+  // stop web server and DNS so they restart cleanly next time
   webServer.stop();
   dnsServer.stop();
+  WiFi.softAPdisconnect(true);
+  AP_STATUS = false;
+  portalStopRequested = false;
   Serial.println("WEB SERVER STOPPED");
+  connectToWifi();
+}
+
+// AP PORTAL: serve pending DNS/HTTP requests. Non-blocking, call it from loop()
+void handlePortal() {
+  if (!AP_STATUS) return;
+  dnsServer.processNextRequest();
+  webServer.handleClient();
+  if (portalStopRequested) stopPortal();
 }

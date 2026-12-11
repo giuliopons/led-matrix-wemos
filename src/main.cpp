@@ -485,7 +485,7 @@ void show() {
     Serial.println("Button pressed");
     if(!AP_STATUS) {
       Serial.println("Start AP");
-      setupPortal([]() { show(); });
+      startPortal();
     }
   }
 
@@ -557,7 +557,18 @@ void setup() {
 }
 
 
+// frame period while the portal is open: text effects skip their own
+// delay(70) when AP_STATUS is true, so pacing is done here
+#define PORTAL_FRAME_MS 70
+
 void loop() {
+  if (AP_STATUS) {
+    // serve the portal on every pass, keep the display running between requests
+    handlePortal();
+    static unsigned long nextFrame = 0;
+    if ((long)(millis() - nextFrame) < 0) return;
+    nextFrame = millis() + PORTAL_FRAME_MS;
+  }
   show();
 
 
