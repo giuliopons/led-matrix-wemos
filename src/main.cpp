@@ -50,6 +50,12 @@ bool mpuOk = false;    // MPU-6050 answered at startup
 #define BORDER_FRICTION 0.5
 #define MIN_VELOCITY 1
 
+// Maximum speed of a liquid pixel, in cells per frame. Must stay <= 1: a
+// faster pixel jumps over the cells in between and passes through others.
+// Without this cap, v = (v + g) * FRICTION reaches ~5.7 cells/frame when the
+// matrix is vertical (g ~ 1), which made the effect unstable.
+#define MAX_SPEED 1.0
+
 // Example for NeoPixel Shield.  In this application we'd like to use it
 // as a 5x8 tall matrix, with the USB port positioned at the top of the
 // Arduino.  When held that way, the first pixel is at the top right, and
@@ -121,11 +127,12 @@ uint16_t calculateColor(float vx, float vy) {
   // Squared speed
   float speedSq = vx * vx + vy * vy;
   
-  // Maximum expected squared speed
-  float maxSpeedSq = 15.0; // Squared maximum speed
+  // Maximum squared speed (speed is capped at MAX_SPEED)
+  float maxSpeedSq = MAX_SPEED * MAX_SPEED;
 
-  // Normalize squared speed to 0..255
-  uint8_t normalizedSpeed =  constrain(map(speedSq, 0, maxSpeedSq, 0, 255),0,255);
+  // Normalize squared speed to 0..255, in float: map() works on long and
+  // would truncate every speed below 1 to 0
+  uint8_t normalizedSpeed = constrain(speedSq / maxSpeedSq * 255.0, 0, 255);
 
   // Color depends on speed:
   // mostly blue when slow, mostly red when fast
@@ -299,6 +306,13 @@ void liquidPixels() {
 
   
   for (int i = 0; i < DOTS; i++) {
+
+    // cap the speed before moving: at most one cell per frame
+    float speed = sqrt(points[i].vx * points[i].vx + points[i].vy * points[i].vy);
+    if (speed > MAX_SPEED) {
+      points[i].vx *= MAX_SPEED / speed;
+      points[i].vy *= MAX_SPEED / speed;
+    }
 
     float tx = points[i].x + points[i].vx;
     float ty = points[i].y + points[i].vy;
