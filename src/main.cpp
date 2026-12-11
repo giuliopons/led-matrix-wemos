@@ -557,19 +557,21 @@ void setup() {
 }
 
 
-// frame period while the portal is open: text effects skip their own
+// pause between frames while the portal is open: text effects skip their own
 // delay(70) when AP_STATUS is true, so pacing is done here
 #define PORTAL_FRAME_MS 70
 
 void loop() {
+  static unsigned long nextFrame = 0;
   if (AP_STATUS) {
     // serve the portal on every pass, keep the display running between requests
     handlePortal();
-    static unsigned long nextFrame = 0;
     if ((long)(millis() - nextFrame) < 0) return;
-    nextFrame = millis() + PORTAL_FRAME_MS;
   }
   show();
+  // the pause starts after show(), like delay(70) does without the portal,
+  // so frame time (and scroll speed) is the same in both modes
+  nextFrame = millis() + PORTAL_FRAME_MS;
 
 
 }
