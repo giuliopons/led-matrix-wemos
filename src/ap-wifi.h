@@ -15,23 +15,23 @@ extern bool          AP_STATUS;            // global variable for access point m
 #include <LittleFS.h>
 extern bool    FSActive;
 
-// Firma e versione dei dati in EEPROM: se non corrispondono si usano i default.
-// Incrementare SETTINGS_VERSION ogni volta che cambia la struct settings.
+// Magic and version of the EEPROM data: on mismatch defaults are used.
+// Increment SETTINGS_VERSION every time struct settings changes.
 #define SETTINGS_MAGIC   0x4C4D5458UL   // "LMTX"
 #define SETTINGS_VERSION 1
 
-// Valori di default
+// Default values
 #define DEFAULT_TEXT       "CIAO"
 #define DEFAULT_EFFECT     'l'          // liquid pixels
 #define DEFAULT_BRIGHTNESS "16"
 #define DEFAULT_COLOR      "#FFFFFF"
 
-// Effetti ammessi (vedi show() in main.cpp)
+// Allowed effects (see show() in main.cpp)
 #define VALID_EFFECTS "lxsrfp"
 
 // Structure for data saved in EEPROM
 struct settings {
-  uint32_t magic;   // SETTINGS_MAGIC se i dati sono validi
+  uint32_t magic;   // SETTINGS_MAGIC if data is valid
   uint8_t version;  // SETTINGS_VERSION
   char ssid[31];    // /0 char at end
   char password[31];// /0 char at end
@@ -57,7 +57,7 @@ String projectName();
 
 // Define the type for the callback function
 #include <functional>
-// Usa std::function per maggiore flessibilità
+// std::function for flexibility
 typedef std::function<void()> CallbackFunction;
 
 // SPIFFS AND EEPROM FUNCTIONS

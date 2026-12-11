@@ -19,7 +19,7 @@ bool          AP_STATUS = false;            // global variable for access point 
 settings userdata = {};
 
 
-extern void resetFlag(int i); // Dichiarazione esplicita della funzione
+extern void resetFlag(int i); // Explicit declaration
 
 
 
@@ -41,7 +41,7 @@ String projectName() {
 // FS AND EEPROM FUNCTIONS
 // -----------------------------------------------------
 
-// Imposta tutti i campi ai valori di default (WiFi non configurato)
+// Set every field to its default value (WiFi not configured)
 static void setDefaultUserData() {
   memset(&userdata, 0, sizeof(userdata));
   userdata.magic = SETTINGS_MAGIC;
@@ -50,11 +50,11 @@ static void setDefaultUserData() {
   userdata.effect[0] = DEFAULT_EFFECT;
   strlcpy(userdata.brightness, DEFAULT_BRIGHTNESS, sizeof(userdata.brightness));
   strlcpy(userdata.color, DEFAULT_COLOR, sizeof(userdata.color));
-  userdata.check[0] = '0';  // wifi non configurato
-  userdata.check[1] = '1';  // impostazioni valide: si visualizza subito l'effetto
+  userdata.check[0] = '0';  // wifi not configured
+  userdata.check[1] = '1';  // settings valid: the effect is shown right away
 }
 
-// true se s e' nel formato #RRGGBB
+// true if s is in #RRGGBB format
 static bool isValidColor(const char *s) {
   if (s[0] != '#' || strlen(s) != 7) return false;
   for (int i = 1; i < 7; i++) {
@@ -63,9 +63,9 @@ static bool isValidColor(const char *s) {
   return true;
 }
 
-// Corregge i campi letti dalla EEPROM: terminatori, effetto, luminosita', colore, flag
+// Fix fields read from EEPROM: terminators, effect, brightness, color, flags
 static void sanitizeUserData() {
-  // ogni stringa deve essere terminata dentro il proprio buffer
+  // every string must be terminated inside its own buffer
   userdata.ssid[sizeof(userdata.ssid) - 1] = '\0';
   userdata.password[sizeof(userdata.password) - 1] = '\0';
   userdata.text[sizeof(userdata.text) - 1] = '\0';
@@ -88,28 +88,28 @@ static void sanitizeUserData() {
   }
 
   if (userdata.check[0] != '1') userdata.check[0] = '0';
-  userdata.check[1] = '1';  // dopo la correzione le impostazioni sono sempre utilizzabili
+  userdata.check[1] = '1';  // after sanitizing, settings are always usable
 }
 
-// Valida i dati e li salva in EEPROM (firma e versione comprese)
+// Validate data and save it to EEPROM (magic and version included)
 static void saveUserData() {
   userdata.magic = SETTINGS_MAGIC;
   userdata.version = SETTINGS_VERSION;
   sanitizeUserData();
   EEPROM.put(0, userdata);
   EEPROM.commit();
-  Serial.println("EEPROM: impostazioni salvate");
+  Serial.println("EEPROM: settings saved");
 }
 
 // Read user data from EEPROM (wifi pass...)
-// Se la EEPROM e' vuota, di un'altra versione o corrotta usa i default.
-// Non scrive nulla: i dati vengono salvati solo dal portale.
+// If EEPROM is empty, from another version or corrupted, defaults are used.
+// Writes nothing: data is saved only from the portal.
 void readUserData(){
   EEPROM.begin(sizeof(struct settings) );
   EEPROM.get( 0, userdata );
 
   if (userdata.magic != SETTINGS_MAGIC || userdata.version != SETTINGS_VERSION) {
-    Serial.println("EEPROM: dati assenti o di versione diversa, uso i default");
+    Serial.println("EEPROM: no data or different version, using defaults");
     setDefaultUserData();
   } else {
     sanitizeUserData();
@@ -135,7 +135,7 @@ void handleFile(String path, String keys[], String values[], size_t numReplaceme
 
     Serial.printf("Serving %s, size: %d bytes\n", path.c_str(), file.size());
 
-    // Leggi tutto il contenuto del file
+    // Read the whole file
     String content = file.readString();
     file.close();
 
@@ -143,7 +143,7 @@ void handleFile(String path, String keys[], String values[], size_t numReplaceme
         content.replace(keys[i], values[i]);
     }
 
-    // Determina il content type
+    // Pick the content type
     String contentType = "text/plain";
     if (path.endsWith(".css")) {
         contentType = "text/css";
@@ -157,7 +157,7 @@ void handleFile(String path, String keys[], String values[], size_t numReplaceme
     webServer.sendHeader("Content-Type", contentType);
     webServer.sendHeader("Connection", "close");
     webServer.client().write(content.c_str(), content.length());
-    webServer.client().stop(); // Chiude la connessione
+    webServer.client().stop(); // Close the connection
 }
 
 
@@ -176,11 +176,11 @@ void handleFormWifiSetup() {
 
   if (webServer.method() == HTTP_POST) {
 
-    // strlcpy tronca e termina sempre la stringa: nessun overflow anche se il client
-    // invia piu' caratteri del maxlength dell'HTML
+    // strlcpy always truncates and terminates: no overflow even if the client
+    // sends more characters than the HTML maxlength
     strlcpy(userdata.ssid,     webServer.arg("ssid").c_str(),     sizeof(userdata.ssid));
     strlcpy(userdata.password, webServer.arg("password").c_str(), sizeof(userdata.password));
-    userdata.check[0] = userdata.ssid[0] != '\0' ? '1' : '0';  // configurato solo se c'e' un SSID
+    userdata.check[0] = userdata.ssid[0] != '\0' ? '1' : '0';  // configured only if there is an SSID
 
     saveUserData();
 
@@ -212,8 +212,8 @@ void handleFormSettings() {
     strlcpy(userdata.effect, webServer.arg("effect").c_str(), sizeof(userdata.effect));
     strlcpy(userdata.color, webServer.arg("color").c_str(), sizeof(userdata.color));
 
-    // la luminosita' si valida come numero prima di copiarla:
-    // un valore lungo (es. "1000") verrebbe troncato in un numero valido ma sbagliato
+    // brightness is validated as a number before copying:
+    // a long value (e.g. "1000") would be truncated to a valid but wrong number
     long b = webServer.arg("brightness").toInt();
     if (b >= 1 && b <= 255) {
       snprintf(userdata.brightness, sizeof(userdata.brightness), "%ld", b);
@@ -221,7 +221,7 @@ void handleFormSettings() {
       strlcpy(userdata.brightness, DEFAULT_BRIGHTNESS, sizeof(userdata.brightness));
     }
 
-    // effetto, colore, terminatori e flag vengono corretti da sanitizeUserData()
+    // effect, color, terminators and flags are fixed by sanitizeUserData()
     saveUserData();
 
     handleFile("/savedsettings.html", {}, {}, 0);
@@ -309,7 +309,7 @@ void handleStopAP(){
     connectToWifi();
 }
 
-// AP PORTAL: registra le rotte del web server (solo la prima volta)
+// AP PORTAL: register web server routes (first time only)
 static void registerPortalRoutes() {
   static bool registered = false;
   if (registered) return;
@@ -323,8 +323,8 @@ static void registerPortalRoutes() {
       
   });
   webServer.on("/generate_204", []() {  // Android captive portal
-    // webServer.sendHeader("Location", "/", true); // Reindirizza alla home del captive portal
-    // webServer.send(302, "text/plain", ""); // Codice HTTP 302: Found
+    // webServer.sendHeader("Location", "/", true); // Redirect to the captive portal home
+    // webServer.send(302, "text/plain", ""); // HTTP 302: Found
 
     webServer.send(204, "text/html", "<HTML><HEAD><meta http-equiv='refresh' content='3; url=/'></HEAD><BODY>Captive Portal<script>location.href='/';</script></BODY></HTML>");
 
@@ -333,8 +333,8 @@ static void registerPortalRoutes() {
       webServer.send(200, "text/html", "<HTML><HEAD><meta http-equiv='refresh' content='3; url=/'></HEAD><BODY>Captive Portal<script>location.href='/';</script></BODY></HTML>");
   });
   webServer.on("/ncsi.txt", []() {  // Windows captive portal
-      webServer.sendHeader("Location", "/", true); // Reindirizza alla home del captive portal
-      webServer.send(302, "text/plain", ""); // Codice HTTP 302: Found
+      webServer.sendHeader("Location", "/", true); // Redirect to the captive portal home
+      webServer.send(302, "text/plain", ""); // HTTP 302: Found
   });
 
   webServer.on("/",  handleHomeMenu);           // HOME
@@ -361,8 +361,8 @@ void setupPortal(CallbackFunction callback) {
   WiFi.softAPConfig(apIP, apIP, IPAddress(255, 255, 255, 0));
   WiFi.softAP( projectName() );
 
-  // le rotte vengono registrate una sola volta: ripetere webServer.on()
-  // a ogni avvio del portale accumulava handler duplicati e consumava heap
+  // routes are registered only once: calling webServer.on()
+  // on every portal start piled up duplicate handlers and used heap
   registerPortalRoutes();
   
   // if DNSServer is started with "*" for domain name, it will reply with
@@ -382,14 +382,14 @@ void setupPortal(CallbackFunction callback) {
     if(millis() > timer) {
       timer = millis() + 70;
       if( callback != NULL ) {
-        // aggiorna il display anche con il portale aperto
+        // keep the display updated while the portal is open
         callback();
       }
     }
   }
 
-  // uscita dal portale (/stopap): ferma web server e DNS,
-  // cosi' al prossimo avvio ripartono puliti
+  // leaving the portal (/stopap): stop web server and DNS,
+  // so they restart cleanly next time
   webServer.stop();
   dnsServer.stop();
   Serial.println("WEB SERVER STOPPED");

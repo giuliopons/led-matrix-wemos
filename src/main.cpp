@@ -3,7 +3,7 @@
  * LED MATRIX + WEMOS
  * 
  * 
- * questa versione quando è posizionata in verticale è instabile
+ * this version is unstable when the matrix is held vertically
  */
 
 #include<Wire.h>
@@ -43,11 +43,11 @@ Adafruit_NeoMatrix matrix = Adafruit_NeoMatrix(32, 8, 1, 2, DATA_PIN,
 int16_t AcX, AcY, AcZ;
 
 struct Point {
-  float x;  // posizione nella matrice che tiene conto dei microspostamenti
+  float x;  // position in the matrix, including sub-pixel movements
   float y;
-  int px;   // posizione intera nella matrice
+  int px;   // integer position in the matrix
   int py;   
-  float vx; // vettori delle velocità
+  float vx; // velocity vector
   float vy;
 };
 
@@ -74,23 +74,23 @@ void initializePoints() {
     bool isUnique;
     do {
       isUnique = true;
-      // Genera valori casuali per x e y attorno al centro (approssimativamente 16, 8)
+      // Generate random x and y values
       points[i].x = random(0, MATRIX_WIDTH );
       points[i].y = random(0, MATRIX_HEIGHT);
-      points[i].px = points[i].x; // cast float a int
+      points[i].px = points[i].x; // float to int cast
       points[i].py = points[i].y;
       points[i].vx = 0;
       points[i].vy = 0;
       
 
-      // Controlla se il nuovo punto è sovrapposto a uno già esistente
+      // Check whether the new point overlaps an existing one
       for (int j = 0; j < i; j++) {
         if ((int)points[i].x == (int)points[j].x && (int)points[i].y == (int)points[j].y) {
           isUnique = false;
           break;
         }
       }
-    } while (!isUnique); // Ripete finché non trova una posizione unica
+    } while (!isUnique); // Repeat until a free position is found
 
     occupancy[points[i].px][points[i].py] = i;
   }
@@ -98,22 +98,22 @@ void initializePoints() {
 }
 
 uint16_t calculateColor(float vx, float vy) {
-  // Calcola la velocità al quadrato
+  // Squared speed
   float speedSq = vx * vx + vy * vy;
   
-  // Definisci il massimo valore possibile di velocità al quadrato
-  float maxSpeedSq = 15.0; // Quadrato della velocità massima (ad esempio, 5^2)
+  // Maximum expected squared speed
+  float maxSpeedSq = 15.0; // Squared maximum speed
 
-  // Normalizza la velocità al quadrato tra 0 e 255
+  // Normalize squared speed to 0..255
   uint8_t normalizedSpeed =  constrain(map(speedSq, 0, maxSpeedSq, 0, 255),0,255);
 
-  // Genera i colori in base alla velocità:
-  // Blu dominante per velocità basse, rosso dominante per velocità alte
-  uint8_t red = normalizedSpeed;          // Aumenta il rosso con la velocità
-  uint8_t blue = 255 - normalizedSpeed;   // Diminuisce il blu con la velocità
-  uint8_t green = 0;                      // Verde costante (puoi modificarlo se necessario)
+  // Color depends on speed:
+  // mostly blue when slow, mostly red when fast
+  uint8_t red = normalizedSpeed;          // red grows with speed
+  uint8_t blue = 255 - normalizedSpeed;   // blue decreases with speed
+  uint8_t green = 0;                      // constant green
 
-  // Restituisci il colore calcolato
+  // Return the computed color
   return matrix.Color(red, green, blue);
 }
 
@@ -122,13 +122,13 @@ uint16_t calculateColor(float vx, float vy) {
 uint8_t hue = 0;
 
 void rainbowEffect() {
-    // Ciclo attraverso tutti i LED della striscia
+    // Loop over all LEDs
     for (int i = 0; i < NUM_PIXELS; i++) {
         matrix.setPixelColor(i, matrix.ColorHSV( hue * (255.0*i / NUM_PIXELS), 255, atoi(userdata.brightness) ));
     }
-    matrix.show();  // Mostra i colori sulla striscia
-    hue++;           // Incrementa la tonalità per creare l'effetto di movimento
-    delay(10);  // Ritardo per controllare la velocità dell'effetto
+    matrix.show();  // Push colors to the LEDs
+    hue++;           // Shift hue to animate
+    delay(10);  // Delay controls the effect speed
 }
 
 
@@ -200,7 +200,7 @@ void pixelRun() {
 }
 
 
-//Funzione per il calcolo degli angoli Pitch e Roll
+// Compute Pitch and Roll angles
 float FunctionsPitchRoll(float A, float B, float C) {
   float DatoA, DatoB, Value;
 
@@ -230,7 +230,7 @@ void calibrateMPU() {
       offsetX += AcX;
       offsetY += AcY;
       offsetZ += AcZ;
-      delay(10); // Pausa per letture stabili
+      delay(10); // Pause between readings
   }
   offsetX /= 100;
   offsetY /= 100;
@@ -255,11 +255,11 @@ void liquidPixels() {
   float normY = AcY + 1454;
   float normZ = AcZ + 10;
 
-  int Roll = int(FunctionsPitchRoll(normX, normY, normZ));   //Calcolo angolo Roll
-  int Pitch = int(FunctionsPitchRoll(normY, normX, normZ));  //Calcolo angolo Pitch
+  int Roll = int(FunctionsPitchRoll(normX, normY, normZ));   // Roll angle
+  int Pitch = int(FunctionsPitchRoll(normY, normX, normZ));  // Pitch angle
 
 
-  // Calcolo dei vettori di movimento dovuti all'inclinazione del dispositivo
+  // Movement vector caused by the device tilt
   float dx = -sin(Roll * PI / 180.0);
   float dy = sin(Pitch * PI / 180.0);
 
@@ -369,7 +369,7 @@ void setString(String s, uint32_t color, bool scroll) {
     matrix.setTextColor( color );
     matrix.clear();
     if(s.length()*6 <= MATRIX_WIDTH) {
-      // scritta corta
+      // short text
       int totPix = 6*s.length();
       int px = (MATRIX_WIDTH - totPix ) / 2;
       matrix.setCursor(px, MATRIX_HEIGHT/2 - 4 );
@@ -377,13 +377,13 @@ void setString(String s, uint32_t color, bool scroll) {
       matrix.show();
     } else {
       if(!scroll) {
-        // non scrollare
+        // no scrolling
         matrix.setCursor(0,0);
         matrix.setTextWrap(true);
         matrix.print( s );
         matrix.show();
       } else {
-        // scrollare
+        // scrolling
         matrix.setTextWrap(false);
         int totScroll = 6*s.length();
         if(scrollXpos == 32767) {
@@ -419,17 +419,17 @@ void resetFlag(int i) {
   }
 }
 
-// Funzione per convertire un colore esadecimale in un valore a 32 bit
+// Convert a hex color string (#RRGGBB) to a matrix color
 uint32_t hexToColor(const String &hexColor) {
-    // Rimuovi il simbolo '#' dalla stringa, se presente
+    // Strip the leading '#', if present
     String cleanHex = hexColor.startsWith("#") ? hexColor.substring(1) : hexColor;
 
-    // Converti i componenti RGB
+    // Parse RGB components
     uint8_t r = strtol(cleanHex.substring(0, 2).c_str(), nullptr, 16);
     uint8_t g = strtol(cleanHex.substring(2, 4).c_str(), nullptr, 16);
     uint8_t b = strtol(cleanHex.substring(4, 6).c_str(), nullptr, 16);
 
-    // Usa la funzione Color della libreria NeoPixel
+    // Use the library Color() function
     return matrix.Color(r, g, b);
 }
 
