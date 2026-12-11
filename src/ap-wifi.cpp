@@ -91,6 +91,16 @@ static void sanitizeUserData() {
   userdata.check[1] = '1';  // dopo la correzione le impostazioni sono sempre utilizzabili
 }
 
+// Valida i dati e li salva in EEPROM (firma e versione comprese)
+static void saveUserData() {
+  userdata.magic = SETTINGS_MAGIC;
+  userdata.version = SETTINGS_VERSION;
+  sanitizeUserData();
+  EEPROM.put(0, userdata);
+  EEPROM.commit();
+  Serial.println("EEPROM: impostazioni salvate");
+}
+
 // Read user data from EEPROM (wifi pass...)
 // Se la EEPROM e' vuota, di un'altra versione o corrotta usa i default.
 // Non scrive nulla: i dati vengono salvati solo dal portale.
@@ -166,16 +176,13 @@ void handleFormWifiSetup() {
 
   if (webServer.method() == HTTP_POST) {
 
-    strncpy(userdata.ssid,     webServer.arg("ssid").c_str(),     sizeof(userdata.ssid) );
-    strncpy(userdata.password, webServer.arg("password").c_str(), sizeof(userdata.password) );
-    userdata.ssid[webServer.arg("ssid").length()] = userdata.password[webServer.arg("password").length()] = '\0';
-    userdata.check[0] = '1';
-    userdata.check[1] = userdata.check[1] == '1' ? '1' : '0';
-    userdata.check[2] = '\0';
+    // strlcpy tronca e termina sempre la stringa: nessun overflow anche se il client
+    // invia piu' caratteri del maxlength dell'HTML
+    strlcpy(userdata.ssid,     webServer.arg("ssid").c_str(),     sizeof(userdata.ssid));
+    strlcpy(userdata.password, webServer.arg("password").c_str(), sizeof(userdata.password));
+    userdata.check[0] = userdata.ssid[0] != '\0' ? '1' : '0';  // configurato solo se c'e' un SSID
 
-    EEPROM.put(0, userdata);
-    EEPROM.commit();
-    Serial.println("saved");
+    saveUserData();
 
     handleFile("/savedsettings.html", {}, {}, 0);
       
@@ -203,17 +210,19 @@ void handleFormSettings() {
 
     strlcpy(userdata.text, webServer.arg("text").c_str(), sizeof(userdata.text));
     strlcpy(userdata.effect, webServer.arg("effect").c_str(), sizeof(userdata.effect));
-    strlcpy(userdata.brightness, webServer.arg("brightness").c_str(), sizeof(userdata.brightness));
     strlcpy(userdata.color, webServer.arg("color").c_str(), sizeof(userdata.color));
-    
-    userdata.check[1] = '1'; // check control data
 
-    userdata.check[0] = userdata.check[0] == '1' ? '1' : '0';
-    userdata.check[1] = '1';
-    userdata.check[2] = '\0';
+    // la luminosita' si valida come numero prima di copiarla:
+    // un valore lungo (es. "1000") verrebbe troncato in un numero valido ma sbagliato
+    long b = webServer.arg("brightness").toInt();
+    if (b >= 1 && b <= 255) {
+      snprintf(userdata.brightness, sizeof(userdata.brightness), "%ld", b);
+    } else {
+      strlcpy(userdata.brightness, DEFAULT_BRIGHTNESS, sizeof(userdata.brightness));
+    }
 
-    EEPROM.put(0, userdata);
-    EEPROM.commit();
+    // effetto, colore, terminatori e flag vengono corretti da sanitizeUserData()
+    saveUserData();
 
     handleFile("/savedsettings.html", {}, {}, 0);
     resetFlag( 5 );
