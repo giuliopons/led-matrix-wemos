@@ -703,9 +703,12 @@ void show() {
   // the settings page is saved, we can show something
   if(userdata.check[1] == '1') {
 
-    // show the text (if the text is longer than 1 char)
-    if((userdata.effect[0] == 'x' || userdata.effect[0] == 's') && !flagUpdated) {
-      
+    // show the text, one frame every TEXT_FRAME_MS (non-blocking)
+    static unsigned long nextTextFrame = 0;
+    if((userdata.effect[0] == 'x' || userdata.effect[0] == 's') && !flagUpdated
+       && (long)(millis() - nextTextFrame) >= 0) {
+      nextTextFrame = millis() + TEXT_FRAME_MS;
+
       uint32_t color = hexToColor(userdata.color);
       
       // UTF-8 from the portal -> font characters (accented letters)
@@ -722,12 +725,10 @@ void show() {
           showWords(s, color);
           flagUpdated = false;
         }
-        if(!AP_STATUS) { delay(TEXT_FRAME_MS);  }
       } else {
         // scroll
         setString(s, color, true);
         flagUpdated = false;
-        if(!AP_STATUS) { delay(TEXT_FRAME_MS);  }
       }
 
     } 
@@ -854,22 +855,13 @@ void setup() {
 }
 
 
-// pause between frames while the portal is open: text effects skip their own
-// delay(TEXT_FRAME_MS) when AP_STATUS is true, so pacing is done here
-#define PORTAL_FRAME_MS TEXT_FRAME_MS
-
+// Nothing here blocks: each effect keeps its own frame time with millis(),
+// so effects run at the same speed with the portal open or closed.
 void loop() {
-  static unsigned long nextFrame = 0;
   checkButton();
   if (AP_STATUS) {
     // serve the portal on every pass, keep the display running between requests
     handlePortal();
-    if ((long)(millis() - nextFrame) < 0) return;
   }
   show();
-  // the pause starts after show(), like delay(TEXT_FRAME_MS) does without the portal,
-  // so frame time (and scroll speed) is the same in both modes
-  nextFrame = millis() + PORTAL_FRAME_MS;
-
-
 }
