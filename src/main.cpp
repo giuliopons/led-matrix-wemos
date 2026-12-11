@@ -40,7 +40,7 @@ Adafruit_NeoMatrix matrix = Adafruit_NeoMatrix(32, 8, 1, 2, DATA_PIN,
                             NEO_MATRIX_COLUMNS    + NEO_MATRIX_ZIGZAG,
                             NEO_GRB            + NEO_KHZ800);
 
-int16_t AcX, AcY, AcZ, Tmp, GyX, GyY, GyZ;
+int16_t AcX, AcY, AcZ;
 
 struct Point {
   float x;  // posizione nella matrice che tiene conto dei microspostamenti
@@ -56,19 +56,9 @@ Point points[DOTS];
 
 int occupancy[32][16];
 
-const uint16_t colors[] = {
-  matrix.Color(255, 0, 0),matrix.Color(255, 0, 0),matrix.Color(255, 0, 0),matrix.Color(255, 0, 0),matrix.Color(255, 0, 0),
-  matrix.Color(0, 255, 0),matrix.Color(0, 255, 0),matrix.Color(0, 255, 0),matrix.Color(0, 255, 0),matrix.Color(0, 255, 0),
-  matrix.Color(0, 0, 255),matrix.Color(0, 0, 255),matrix.Color(0, 0, 255),matrix.Color(0, 0, 255),matrix.Color(0, 0, 255),
-
-};
-
 
 // flag for File SYstem activation
 bool FSActive = false;
-
-// timer for showing text 1 char at a second
-unsigned long timerSec = 0;
 
 bool flagUpdated = false;
 
@@ -107,13 +97,9 @@ void initializePoints() {
   
 }
 
-float maxsq = 0;
 uint16_t calculateColor(float vx, float vy) {
   // Calcola la velocità al quadrato
   float speedSq = vx * vx + vy * vy;
-  if (speedSq > maxsq) {
-    maxsq = speedSq; // Aggiorna la velocità massima osservata
-  }
   
   // Definisci il massimo valore possibile di velocità al quadrato
   float maxSpeedSq = 15.0; // Quadrato della velocità massima (ad esempio, 5^2)
@@ -150,7 +136,6 @@ void rainbowEffect() {
     hue++;           // Incrementa la tonalità per creare l'effetto di movimento
     delay(10);  // Ritardo per controllare la velocità dell'effetto
 }
-
 
 
 uint32_t setPixelHeatColor(byte temperature) {
@@ -266,8 +251,6 @@ void calibrateMPU() {
 }
 
 
-
-
 void liquidPixels() {
   Wire.beginTransmission(MPU);
   Wire.write(0x3B); // starting with register 0x3B (ACCEL_XOUT_H)
@@ -276,13 +259,6 @@ void liquidPixels() {
   AcX=( Wire.read()<<8|Wire.read() ); // 0x3B (ACCEL_XOUT_H) & 0x3C (ACCEL_XOUT_L)
   AcY=( Wire.read()<<8|Wire.read() ); // 0x3D (ACCEL_YOUT_H) & 0x3E (ACCEL_YOUT_L)
   AcZ=( Wire.read()<<8|Wire.read() ) ; // 0x3F (ACCEL_ZOUT_H) & 0x40 (ACCEL_ZOUT_L)
-  //Tmp=Wire.read()<<8|Wire.read(); // 0x41 (TEMP_OUT_H) & 0x42 (TEMP_OUT_L)
-  //GyX=Wire.read()<<8|Wire.read(); // 0x43 (GYRO_XOUT_H) & 0x44 (GYRO_XOUT_L)
-  //GyY=Wire.read()<<8|Wire.read(); // 0x45 (GYRO_YOUT_H) & 0x46 (GYRO_YOUT_L)
-  //GyZ=Wire.read()<<8|Wire.read(); // 0x47 (GYRO_ZOUT_H) & 0x48 (GYRO_ZOUT_L)
- 
-
-
 
 
   float normX = AcX  - 1090;
@@ -291,8 +267,6 @@ void liquidPixels() {
 
   int Roll = int(FunctionsPitchRoll(normX, normY, normZ));   //Calcolo angolo Roll
   int Pitch = int(FunctionsPitchRoll(normY, normX, normZ));  //Calcolo angolo Pitch
-
-  byte btn = digitalRead(BTN_PIN);
 
 
   // Calcolo dei vettori di movimento dovuti all'inclinazione del dispositivo
@@ -344,8 +318,7 @@ void liquidPixels() {
       }
       
 
-    } 
-
+    }
 
 
     if(-1 != occupancy[ntx][nty] && occupancy[ntx][nty] != i) {
@@ -377,21 +350,7 @@ void liquidPixels() {
       }
     }
 
-    
-      
 
-
-
-      
-      
-    
-
-
-
-
-
-
-  
     if ( (-1 == occupancy[ntx][nty] || occupancy[ntx][nty] == i) ) {
       occupancy[points[i].px][points[i].py] = -1;
       // free, new position is available
@@ -400,16 +359,13 @@ void liquidPixels() {
       points[i].px = ntx;
       points[i].py = nty;
       occupancy[ntx][nty] = i;
-    } 
-    
-
+    }
 
 
   }
 
   for (int i = 0; i < DOTS; i++) {
     uint16_t color = calculateColor(points[i].vx, points[i].vy);
-    // matrix.drawPixel(points[i].px, points[i].py, colors[i % (sizeof(colors) / sizeof(uint16_t))]);
     matrix.drawPixel(points[i].px, points[i].py, color );
   }
   matrix.show();
@@ -454,16 +410,12 @@ void setString(String s, uint32_t color, bool scroll) {
         {
           scrollXpos = MATRIX_WIDTH;
         }
-        
 
-        
 
       }
 
     } 
 }
-
-
 
 
 void resetFlag(int i) {
@@ -474,10 +426,7 @@ void resetFlag(int i) {
     matrix.clear();
     matrix.setBrightness(atoi(userdata.brightness));
     delay(1000);
-    // show();
   }
-
-  // printDebug();
 }
 
 // Funzione per convertire un colore esadecimale in un valore a 32 bit
@@ -490,8 +439,6 @@ uint32_t hexToColor(const String &hexColor) {
     uint8_t g = strtol(cleanHex.substring(2, 4).c_str(), nullptr, 16);
     uint8_t b = strtol(cleanHex.substring(4, 6).c_str(), nullptr, 16);
 
-    // Serial.println("R: " + String(r) + " G: " + String(g) + " B: " + String(b));
-
     // Usa la funzione Color della libreria NeoPixel
     return matrix.Color(r, g, b);
 }
@@ -502,30 +449,6 @@ void show() {
   // the settings page is saved, we can show something
   if(userdata.check[1] == '1') {
 
-    // // text char by char in a second
-    // if((userdata.effect[0] == 't')) {
-    //   if ( !flagUpdated ) {
-    //     String s = String(userdata.text);
-    //     int i = (millis() / 1000 ) % s.length();
-    //     Serial.println(s.charAt(i));
-    //     matrix.clear();
-    //     delay(50);
-    //     // @todo
-        
-    //     // setDigit(0, s.charAt(i), Adafruit_NeoPixel::Color(255,255,255), leds);
-    //     for(int j=0; j<NUM_PIXELS; j++) matrix.setPixelColor(j, leds[j]);
-    //     matrix.show();
-    //     delay(50);
-
-    //     flagUpdated = true;           
-    //   } else {
-    //     if(millis() > timerSec) {
-    //       flagUpdated = false;
-    //       timerSec = millis() + 1000;
-    //     }
-    //   }
-    // }
-  
     // show the text (if the text is longer than 1 char)
     if((userdata.effect[0] == 'x' || userdata.effect[0] == 's') && !flagUpdated) {
       
@@ -577,10 +500,6 @@ void show() {
   }
 
 }
-
-
-
-
 
 
 void setup() {
@@ -648,14 +567,8 @@ void setup() {
 }
 
 
-
 void loop() {
-  // display_scrollText();
-  show( );
-  // Fire(MATRIX_HEIGHT, 50, 10);
-  // setString("Rosso", matrix.Color(255,0,0), false);
-  // setString("Verde", matrix.Color(0,255,0), false);
-  // setString("Blu", matrix.Color(0,0,255), false);
+  show();
 
 
 }
