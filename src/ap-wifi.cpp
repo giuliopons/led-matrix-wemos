@@ -309,22 +309,11 @@ void handleStopAP(){
     connectToWifi();
 }
 
-// AP PORTAL: setup the portal
-// callback is a function which is called repeatedly during the portal
-void setupPortal(CallbackFunction callback) {
-    
-  Serial.println("");
-  Serial.println("Start access point");
-  AP_STATUS = true;
-
-  // http://192.168.4.1
-  IPAddress apIP(192, 168, 4, 1);
-
-  Serial.println(projectName());
-  
-  WiFi.mode(WIFI_AP);
-  WiFi.softAPConfig(apIP, apIP, IPAddress(255, 255, 255, 0));
-  WiFi.softAP( projectName() );
+// AP PORTAL: registra le rotte del web server (solo la prima volta)
+static void registerPortalRoutes() {
+  static bool registered = false;
+  if (registered) return;
+  registered = true;
 
   // replay to all requests with same HTML
   webServer.onNotFound([]() {
@@ -353,6 +342,28 @@ void setupPortal(CallbackFunction callback) {
   webServer.on("/wifisetup",  handleFormWifiSetup);   // WIFI SETTINGS
   webServer.on("/settings", handleFormSettings ); // LED STRIP SETTINGS
   webServer.on("/stopap",  handleStopAP);             // STOP AP
+}
+
+// AP PORTAL: setup the portal
+// callback is a function which is called repeatedly during the portal
+void setupPortal(CallbackFunction callback) {
+    
+  Serial.println("");
+  Serial.println("Start access point");
+  AP_STATUS = true;
+
+  // http://192.168.4.1
+  IPAddress apIP(192, 168, 4, 1);
+
+  Serial.println(projectName());
+  
+  WiFi.mode(WIFI_AP);
+  WiFi.softAPConfig(apIP, apIP, IPAddress(255, 255, 255, 0));
+  WiFi.softAP( projectName() );
+
+  // le rotte vengono registrate una sola volta: ripetere webServer.on()
+  // a ogni avvio del portale accumulava handler duplicati e consumava heap
+  registerPortalRoutes();
   
   // if DNSServer is started with "*" for domain name, it will reply with
   // provided IP to all DNS request
@@ -371,13 +382,15 @@ void setupPortal(CallbackFunction callback) {
     if(millis() > timer) {
       timer = millis() + 70;
       if( callback != NULL ) {
-        
+        // aggiorna il display anche con il portale aperto
         callback();
       }
     }
-    
-
-
   }
-  
+
+  // uscita dal portale (/stopap): ferma web server e DNS,
+  // cosi' al prossimo avvio ripartono puliti
+  webServer.stop();
+  dnsServer.stop();
+  Serial.println("WEB SERVER STOPPED");
 }
