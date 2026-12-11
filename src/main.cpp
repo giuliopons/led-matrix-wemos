@@ -165,63 +165,62 @@ void rainbowEffect() {
 }
 
 
-uint32_t setPixelHeatColor(byte temperature) {
-  // Rescale heat from 0-255 to 0-191
-  byte t192 = round((temperature / 255.0) * 191);
-  
-  // Calculate ramp up from
-  byte heatramp = t192 & 0x3F; // 0...63
-  heatramp <<= 2; // scale up to 0...252
-  
-  // Figure out which third of the spectrum we're in:
-  if(t192 > 0x80) {                    // hottest
-    return matrix.Color(255, 255, heatramp);
-  }
-  else if(t192 > 0x40) {               // middle
-    return matrix.Color(255, heatramp, 0);
-     }
-  else {                               // coolest
-    return matrix.Color(heatramp, 0, 0);
-  }
+// Fire effect: the heat of each cell rises one row per frame, moving one
+// column left/right at random and cooling down by a random amount, so
+// flames form tongues that flicker. The heat comes from an invisible row
+// below the matrix, whose hot spots drift slowly along the bottom.
+#define FIRE_FRAME_MS 40     // time between frames: higher = slower flames
+#define FIRE_COOLING 30      // max cooling per row: higher = shorter flames
+#define FIRE_SPOTS 7         // hot spot control points along the bottom
+
+// Heat 0..255 -> black, red, orange, yellow (never white: less current)
+static uint32_t fireColor(uint8_t h) {
+  if (h < 85)  return matrix.Color(h * 3, 0, 0);
+  if (h < 170) return matrix.Color(255, (h - 85) * 128 / 85, 0);
+  return matrix.Color(255, 128 + (h - 170) * 92 / 85, (h - 170) * 40 / 85);
 }
 
-// FlameHeight - Use larger value for shorter flames, default=50.
-// Sparks - Use larger value for more ignitions and a more active fire (between 0 to 255), default=100.
-// DelayDuration - Use larger value for slower flame speed, default=10.
+void fireEffect() {
+  // row MATRIX_HEIGHT is the invisible heat source below the matrix
+  static uint8_t heat[MATRIX_WIDTH][MATRIX_HEIGHT + 1];
+  static int16_t spot[FIRE_SPOTS];     // current heat of the control points
+  static int16_t target[FIRE_SPOTS];   // heat they are moving towards
+  static unsigned long nextFrame = 0;
 
-void Fire(int FlameHeight, int Sparks, int DelayDuration) {
-  static byte heat[MATRIX_WIDTH][MATRIX_HEIGHT];
-  int cooldown;
-  
-  // Cool down each cell a little
-  for(int i = 0; i < MATRIX_HEIGHT; i++) {
-    cooldown = random(0, ((FlameHeight * 10) / MATRIX_HEIGHT) + 2);
-    if(cooldown > heat[0][i]) {
-      heat[0][i] = 0;
+  if ((long)(millis() - nextFrame) < 0) return;
+  nextFrame = millis() + FIRE_FRAME_MS;
+
+  // Hot spots drift slowly towards random targets
+  for (int k = 0; k < FIRE_SPOTS; k++) {
+    if (abs(spot[k] - target[k]) < 8) target[k] = random(0, 256);
+    spot[k] += (target[k] - spot[k]) / 8;
+  }
+
+  // Source row: control points interpolated along the bottom, plus flicker
+  for (int x = 0; x < MATRIX_WIDTH; x++) {
+    int pos = x * (FIRE_SPOTS - 1);          // position in 1/MATRIX_WIDTH steps
+    int k = pos / MATRIX_WIDTH;
+    int f = pos % MATRIX_WIDTH;
+    int b = (spot[k] * (MATRIX_WIDTH - f) + spot[k + 1] * f) / MATRIX_WIDTH;
+    heat[x][MATRIX_HEIGHT] = constrain(b + random(-30, 31), 0, 255);
+  }
+
+  // Heat rises: each cell moves up one row, shifted by -1/0/+1 columns,
+  // and cools down
+  for (int x = 0; x < MATRIX_WIDTH; x++) {
+    for (int y = 1; y <= MATRIX_HEIGHT; y++) {
+      int dx = constrain(x + 1 - (int)random(0, 3), 0, MATRIX_WIDTH - 1);
+      int h = heat[x][y] - (int)random(0, FIRE_COOLING + 1);
+      heat[dx][y - 1] = h > 0 ? h : 0;
     }
-    else {
-      heat[0][i] = heat[0][i] - cooldown;
+  }
+
+  for (int x = 0; x < MATRIX_WIDTH; x++) {
+    for (int y = 0; y < MATRIX_HEIGHT; y++) {
+      matrix.drawPixel(x, y, fireColor(heat[x][y]));
     }
   }
-  
-  // Heat from each cell drifts up and diffuses slightly
-  for(int k = (MATRIX_HEIGHT - 1); k >= 2; k--) {
-    heat[0][k] = (heat[0][k - 1] + heat[0][k - 2] + heat[0][k - 2]) / 3;
-  }
-  
-  // Randomly ignite new Sparks near bottom of the flame
-  if(random(255) < Sparks) {
-    int y = random(7);
-    heat[0][y] = heat[0][y] + random(160, 255);
-  }
-  
-  // Convert heat to LED colors
-  for(int j = 0; j < MATRIX_HEIGHT; j++) {
-    matrix.drawPixel(0,MATRIX_HEIGHT - j, setPixelHeatColor(heat[0][j]));
-  }
-  
   matrix.show();
-  delay(DelayDuration);
 }
 
 
@@ -729,7 +728,7 @@ void show() {
     } 
 
     if(userdata.effect[0] == 'f'){
-      Fire(50,50,10);
+      fireEffect();
       flagUpdated = false;
     } 
 
