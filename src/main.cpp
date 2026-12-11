@@ -25,7 +25,10 @@ const int MPU = 0x68;  // I2C address of the MPU-6050
 #define MATRIX_HEIGHT 16
 #define DOTS 50
 
+
 #define FRICTION 0.85
+#define BORDER_FRICTION 0.5
+#define MIN_VELOCITY 1
 
 // Example for NeoPixel Shield.  In this application we'd like to use it
 // as a 5x8 tall matrix, with the USB port positioned at the top of the
@@ -54,7 +57,10 @@ Point points[DOTS];
 int occupancy[32][16];
 
 const uint16_t colors[] = {
-  matrix.Color(255, 0, 0), matrix.Color(0, 255, 0), matrix.Color(0, 0, 255), matrix.Color(255, 255, 0), matrix.Color(0, 255, 255), matrix.Color(255, 0, 255), matrix.Color(255, 255, 255)
+  matrix.Color(255, 0, 0),matrix.Color(255, 0, 0),matrix.Color(255, 0, 0),matrix.Color(255, 0, 0),matrix.Color(255, 0, 0),
+  matrix.Color(0, 255, 0),matrix.Color(0, 255, 0),matrix.Color(0, 255, 0),matrix.Color(0, 255, 0),matrix.Color(0, 255, 0),
+  matrix.Color(0, 0, 255),matrix.Color(0, 0, 255),matrix.Color(0, 0, 255),matrix.Color(0, 0, 255),matrix.Color(0, 0, 255),
+
 };
 
 
@@ -81,7 +87,7 @@ void initializePoints() {
       // Genera valori casuali per x e y attorno al centro (approssimativamente 16, 8)
       points[i].x = random(0, MATRIX_WIDTH );
       points[i].y = random(0, MATRIX_HEIGHT);
-      points[i].px = points[i].x;
+      points[i].px = points[i].x; // cast float a int
       points[i].py = points[i].y;
       points[i].vx = 0;
       points[i].vy = 0;
@@ -222,6 +228,7 @@ void pixelRun() {
 //Funzione per il calcolo degli angoli Pitch e Roll
 float FunctionsPitchRoll(float A, float B, float C) {
   float DatoA, DatoB, Value;
+
   DatoA = A;
   DatoB = (B * B) + (C * C);
   DatoB = sqrt(DatoB);
@@ -232,6 +239,33 @@ float FunctionsPitchRoll(float A, float B, float C) {
   return Value;
 }
 
+void calibrateMPU() {
+  
+  float offsetX = 0, offsetY = 0, offsetZ = 0;
+  for (int i = 0; i < 100; i++) {
+
+    Wire.beginTransmission(MPU);
+    Wire.write(0x3B); // starting with register 0x3B (ACCEL_XOUT_H)
+    Wire.endTransmission(false);
+    Wire.requestFrom((uint8_t)MPU,(size_t)14,true); // request a total of 14 registers
+    AcX=( Wire.read()<<8|Wire.read() ); // 0x3B (ACCEL_XOUT_H) & 0x3C (ACCEL_XOUT_L)
+    AcY=( Wire.read()<<8|Wire.read() ); // 0x3D (ACCEL_YOUT_H) & 0x3E (ACCEL_YOUT_L)
+    AcZ=( Wire.read()<<8|Wire.read() ) ; // 0x3F (ACCEL_ZOUT_H) & 0x40 (ACCEL_ZOUT_L)
+
+      offsetX += AcX;
+      offsetY += AcY;
+      offsetZ += AcZ;
+      delay(10); // Pausa per letture stabili
+  }
+  offsetX /= 100;
+  offsetY /= 100;
+  offsetZ /= 100;
+
+  Serial.println("offsetX: " + String(offsetX) + " offsetY: " + String(offsetY) + " offsetZ: " + String(offsetZ));
+
+}
+
+
 
 
 void liquidPixels() {
@@ -239,28 +273,32 @@ void liquidPixels() {
   Wire.write(0x3B); // starting with register 0x3B (ACCEL_XOUT_H)
   Wire.endTransmission(false);
   Wire.requestFrom((uint8_t)MPU,(size_t)14,true); // request a total of 14 registers
-  AcX=Wire.read()<<8|Wire.read(); // 0x3B (ACCEL_XOUT_H) & 0x3C (ACCEL_XOUT_L)
-  AcY=Wire.read()<<8|Wire.read(); // 0x3D (ACCEL_YOUT_H) & 0x3E (ACCEL_YOUT_L)
-  AcZ=Wire.read()<<8|Wire.read(); // 0x3F (ACCEL_ZOUT_H) & 0x40 (ACCEL_ZOUT_L)
+  AcX=( Wire.read()<<8|Wire.read() ); // 0x3B (ACCEL_XOUT_H) & 0x3C (ACCEL_XOUT_L)
+  AcY=( Wire.read()<<8|Wire.read() ); // 0x3D (ACCEL_YOUT_H) & 0x3E (ACCEL_YOUT_L)
+  AcZ=( Wire.read()<<8|Wire.read() ) ; // 0x3F (ACCEL_ZOUT_H) & 0x40 (ACCEL_ZOUT_L)
   //Tmp=Wire.read()<<8|Wire.read(); // 0x41 (TEMP_OUT_H) & 0x42 (TEMP_OUT_L)
   //GyX=Wire.read()<<8|Wire.read(); // 0x43 (GYRO_XOUT_H) & 0x44 (GYRO_XOUT_L)
   //GyY=Wire.read()<<8|Wire.read(); // 0x45 (GYRO_YOUT_H) & 0x46 (GYRO_YOUT_L)
   //GyZ=Wire.read()<<8|Wire.read(); // 0x47 (GYRO_ZOUT_H) & 0x48 (GYRO_ZOUT_L)
  
-  
-  // calibration 
-  // Roll:3.58  Pitch: -4.30
 
-  int Roll = int(FunctionsPitchRoll(AcX, AcY, AcZ) - 3.58);   //Calcolo angolo Roll
-  int Pitch = int(FunctionsPitchRoll(AcY, AcX, AcZ) + 4.30);  //Calcolo angolo Pitch
-  // Serial.println("Roll:" + (String)Roll +"  Pitch: " + (String)Pitch) ;
+
+
+
+  float normX = AcX  - 1090;
+  float normY = AcY + 1454;
+  float normZ = AcZ + 10;
+
+  int Roll = int(FunctionsPitchRoll(normX, normY, normZ));   //Calcolo angolo Roll
+  int Pitch = int(FunctionsPitchRoll(normY, normX, normZ));  //Calcolo angolo Pitch
+
   byte btn = digitalRead(BTN_PIN);
 
 
   // Calcolo dei vettori di movimento dovuti all'inclinazione del dispositivo
   float dx = -sin(Roll * PI / 180.0);
   float dy = sin(Pitch * PI / 180.0);
-   
+
   matrix.fillScreen(0);
 
   
@@ -270,47 +308,53 @@ void liquidPixels() {
     float ty = points[i].y + points[i].vy;
 
     // new position to check
-    int ntx = round(tx);
-    int nty = round(ty);
+    int ntx = trunc(tx);
+    int nty = trunc(ty);
 
-    if ( (-1 == occupancy[ntx][nty] || occupancy[ntx][nty] == i) && ntx >=0 && ntx < 32 && nty >=0 && nty < 16) {
-      occupancy[points[i].px][points[i].py] = -1;
-      // free, new position is available
-      points[i].x = tx;
-      points[i].y = ty;
-      points[i].px = ntx;
-      points[i].py = nty;
-      points[i].vx = (points[i].vx  + dx)* FRICTION;
-      points[i].vy = (points[i].vy  + dy)* FRICTION;
-      occupancy[ntx][nty] = i;
-      //Serial.println(" FREE");
-    } else {
+    bool border=false;
+    if (ntx<0 || ntx>31 || nty<0 || nty>15) {
+      // border collision
+      border= true;
 
-      // forse questo bloco va fatto prima e poi
-      // va fatto il riposizionamento.
-      // in entrambi i casi devo ricalcolare posizioni, non ha senso che qui faccio solo vettori
-      // (o forse ha senso per risparmiare calcoli)
+      if (ntx > 31) {
+        points[i].vx = -points[i].vx * BORDER_FRICTION;
+        if( abs(points[i].vx) < MIN_VELOCITY) points[i].vx = 0;
+        ntx = 31;
+        tx = 31;
+      }
+      if (ntx < 0) {
+        points[i].vx = -points[i].vx * BORDER_FRICTION;
+        if( abs(points[i].vx) < MIN_VELOCITY) points[i].vx = 0;
+        ntx=0;
+        tx = 0;
+      }
+
+      if (nty > 15) {
+        points[i].vy = -points[i].vy * BORDER_FRICTION;
+        if( abs(points[i].vy) < MIN_VELOCITY) points[i].vy = 0;
+        nty = 15;
+        ty = 15;
+      }
+      if (nty < 0) {
+        points[i].vy = -points[i].vy * BORDER_FRICTION;
+        if( abs(points[i].vy) < MIN_VELOCITY) points[i].vy = 0;
+        nty = 0;
+        ty = 0;
+
+      }
+      
+
+    } 
 
 
-      if (ntx<0 || ntx>31 || nty<0 || nty>15) {
 
-        if (ntx > 31) {
-          points[i].vx = -points[i].vx * FRICTION;
-        }
-        if (ntx < 0) {
-          points[i].vx = -points[i].vx * FRICTION;
-        }
+    if(-1 != occupancy[ntx][nty] && occupancy[ntx][nty] != i) {
+      // collision
+      
+      int j = occupancy[ntx][nty];
 
-        if (nty > 15.0) {
-          points[i].vy = -points[i].vy * FRICTION;
-        }
-        if (nty < 0.0) {
-          points[i].vy = -points[i].vy * FRICTION;
-        }
+      if (j >= 0 && j < DOTS) {
 
-      } else {
-        
-        int j = occupancy[ntx][nty];
         // CALC relative velocity for collision
         float Dvx= points[j].vx  -points[i].vx;
         float Dvy= points[j].vy  -points[i].vy;
@@ -320,16 +364,53 @@ void liquidPixels() {
         
         points[j].vx = (points[j].vx  - Dvx) * FRICTION;
         points[j].vy = (points[j].vy  - Dvy) * FRICTION;          
+        
+      }
+
+    } else {
+      
+      // free
+      if(!border) {
+        points[i].vy = (points[i].vy  + dy)* FRICTION;
+        points[i].vx = (points[i].vx  + dx)* FRICTION;
 
       }
+    }
+
     
       
-    }
+
+
+
+      
+      
+    
+
+
+
+
+
+
+  
+    if ( (-1 == occupancy[ntx][nty] || occupancy[ntx][nty] == i) ) {
+      occupancy[points[i].px][points[i].py] = -1;
+      // free, new position is available
+      points[i].x = tx;
+      points[i].y = ty;
+      points[i].px = ntx;
+      points[i].py = nty;
+      occupancy[ntx][nty] = i;
+    } 
+    
+
+
+
   }
 
   for (int i = 0; i < DOTS; i++) {
     uint16_t color = calculateColor(points[i].vx, points[i].vy);
-    matrix.drawPixel(points[i].px, points[i].py, color);
+    // matrix.drawPixel(points[i].px, points[i].py, colors[i % (sizeof(colors) / sizeof(uint16_t))]);
+    matrix.drawPixel(points[i].px, points[i].py, color );
   }
   matrix.show();
 
