@@ -29,7 +29,7 @@ const int MPU = 0x68;  // I2C address of the MPU-6050
 // Liquid pixels debug: 1 = each pixel has its own fixed color, to follow
 // single pixels (e.g. whether they move while resting on a wall).
 // 0 = normal effect: pixels colored by speed.
-#define LIQUID_DEBUG 1
+#define LIQUID_DEBUG 0
 
 // Liquid pixels fix A: 1 = a pixel touching a wall (and a new pixel) is put
 // at the center of its cell instead of on the cell edge. With 0 (original)
