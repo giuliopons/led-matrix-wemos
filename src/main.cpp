@@ -305,6 +305,19 @@ void liquidPixels() {
   float dx = -sin(Roll * PI / 180.0);
   float dy = sin(Pitch * PI / 180.0);
 
+#if LIQUID_DEBUG
+  // Diagnostics, once a second on the serial monitor: raw accelerometer,
+  // angles and the push applied to the pixels. With the matrix held still
+  // and vertical, the push across (the axis parallel to the floor) should be
+  // about 0: a steady non-zero value is a sensor offset error.
+  static unsigned long nextDiag = 0;
+  if ((long)(millis() - nextDiag) >= 0) {
+    nextDiag = millis() + 1000;
+    Serial.printf("ACC raw X=%6d Y=%6d Z=%6d | norm X=%6.0f Y=%6.0f Z=%6.0f | Roll=%4d Pitch=%4d | dx=%+.2f dy=%+.2f\n",
+                  AcX, AcY, AcZ, normX, normY, normZ, Roll, Pitch, dx, dy);
+  }
+#endif
+
   matrix.fillScreen(0);
 
   
