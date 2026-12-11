@@ -10,7 +10,7 @@ This is the software for a led matrix with a gyrsocope and a microcontroller wem
 - button
 - battery pack made with four 18650
 
-![image schema project](https://cdn.hackaday.io/images/6535411736608665688.jpg)
+<img width="1588" height="790" alt="{E2F444AC-C9D6-4CDB-BA9E-6714D5A1E8FF}" src="https://github.com/user-attachments/assets/8395bc0c-3949-4038-a248-3fb045b186a1" />
 
 Video of the led matrix in action:
 https://youtube.com/watch?v=0N9BLb9yozc
