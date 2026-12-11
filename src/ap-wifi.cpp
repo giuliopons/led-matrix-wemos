@@ -46,7 +46,6 @@ String projectName() {
 static void setDefaultUserData() {
   memset(&userdata, 0, sizeof(userdata));
   userdata.magic = SETTINGS_MAGIC;
-  userdata.version = SETTINGS_VERSION;
   strlcpy(userdata.text, DEFAULT_TEXT, sizeof(userdata.text));
   userdata.effect[0] = DEFAULT_EFFECT;
   strlcpy(userdata.brightness, DEFAULT_BRIGHTNESS, sizeof(userdata.brightness));
@@ -105,10 +104,9 @@ static void sanitizeUserData() {
   userdata.check[1] = '1';  // after sanitizing, settings are always usable
 }
 
-// Validate data and save it to EEPROM (magic and version included)
+// Validate data and save it to EEPROM (magic included)
 static void saveUserData() {
   userdata.magic = SETTINGS_MAGIC;
-  userdata.version = SETTINGS_VERSION;
   sanitizeUserData();
   EEPROM.put(0, userdata);
   EEPROM.commit();
@@ -116,15 +114,16 @@ static void saveUserData() {
 }
 
 // Read user data from EEPROM (wifi pass...)
-// If EEPROM is empty, from another version or corrupted, defaults are used.
-// Writes nothing: data is saved only from the portal.
+// If EEPROM is empty, from another format or corrupted, it is erased and
+// rewritten with the defaults (old data is not migrated).
 void readUserData(){
   EEPROM.begin(sizeof(struct settings) );
   EEPROM.get( 0, userdata );
 
-  if (userdata.magic != SETTINGS_MAGIC || userdata.version != SETTINGS_VERSION) {
-    Serial.println("EEPROM: no data or different version, using defaults");
+  if (userdata.magic != SETTINGS_MAGIC) {
+    Serial.println("EEPROM: no data or different format, writing defaults");
     setDefaultUserData();
+    saveUserData();  // written once: next boots find valid data
   } else {
     sanitizeUserData();
   }

@@ -15,10 +15,9 @@ extern bool          AP_STATUS;            // global variable for access point m
 #include <LittleFS.h>
 extern bool    FSActive;
 
-// Magic and version of the EEPROM data: on mismatch defaults are used.
-// Increment SETTINGS_VERSION every time struct settings changes.
-#define SETTINGS_MAGIC   0x4C4D5458UL   // "LMTX"
-#define SETTINGS_VERSION 1
+// Magic of the EEPROM data: on mismatch EEPROM is rewritten with the defaults.
+// Change it every time struct settings changes.
+#define SETTINGS_MAGIC   0x4C4D5432UL   // "LMT2"
 
 // Default values
 #define DEFAULT_TEXT       "CIAO"
@@ -32,10 +31,9 @@ extern bool    FSActive;
 // Structure for data saved in EEPROM
 struct settings {
   uint32_t magic;   // SETTINGS_MAGIC if data is valid
-  uint8_t version;  // SETTINGS_VERSION
   char ssid[31];    // /0 char at end
   char password[31];// /0 char at end
-  char text[51];    // /0 char at end
+  char text[129];   // up to 128 bytes + /0 (accented letters take 2 bytes)
   char effect[2];   // /0 char at end
   char brightness[4];   // /0 char at end
   char color[8];   // /0 char at end
