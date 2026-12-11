@@ -41,10 +41,69 @@ String projectName() {
 // FS AND EEPROM FUNCTIONS
 // -----------------------------------------------------
 
+// Imposta tutti i campi ai valori di default (WiFi non configurato)
+static void setDefaultUserData() {
+  memset(&userdata, 0, sizeof(userdata));
+  userdata.magic = SETTINGS_MAGIC;
+  userdata.version = SETTINGS_VERSION;
+  strlcpy(userdata.text, DEFAULT_TEXT, sizeof(userdata.text));
+  userdata.effect[0] = DEFAULT_EFFECT;
+  strlcpy(userdata.brightness, DEFAULT_BRIGHTNESS, sizeof(userdata.brightness));
+  strlcpy(userdata.color, DEFAULT_COLOR, sizeof(userdata.color));
+  userdata.check[0] = '0';  // wifi non configurato
+  userdata.check[1] = '1';  // impostazioni valide: si visualizza subito l'effetto
+}
+
+// true se s e' nel formato #RRGGBB
+static bool isValidColor(const char *s) {
+  if (s[0] != '#' || strlen(s) != 7) return false;
+  for (int i = 1; i < 7; i++) {
+    if (!isxdigit((unsigned char)s[i])) return false;
+  }
+  return true;
+}
+
+// Corregge i campi letti dalla EEPROM: terminatori, effetto, luminosita', colore, flag
+static void sanitizeUserData() {
+  // ogni stringa deve essere terminata dentro il proprio buffer
+  userdata.ssid[sizeof(userdata.ssid) - 1] = '\0';
+  userdata.password[sizeof(userdata.password) - 1] = '\0';
+  userdata.text[sizeof(userdata.text) - 1] = '\0';
+  userdata.effect[sizeof(userdata.effect) - 1] = '\0';
+  userdata.brightness[sizeof(userdata.brightness) - 1] = '\0';
+  userdata.color[sizeof(userdata.color) - 1] = '\0';
+  userdata.check[sizeof(userdata.check) - 1] = '\0';
+
+  if (userdata.effect[0] == '\0' || strchr(VALID_EFFECTS, userdata.effect[0]) == NULL) {
+    userdata.effect[0] = DEFAULT_EFFECT;
+  }
+
+  int b = atoi(userdata.brightness);
+  if (b < 1 || b > 255) {
+    strlcpy(userdata.brightness, DEFAULT_BRIGHTNESS, sizeof(userdata.brightness));
+  }
+
+  if (!isValidColor(userdata.color)) {
+    strlcpy(userdata.color, DEFAULT_COLOR, sizeof(userdata.color));
+  }
+
+  if (userdata.check[0] != '1') userdata.check[0] = '0';
+  userdata.check[1] = '1';  // dopo la correzione le impostazioni sono sempre utilizzabili
+}
+
 // Read user data from EEPROM (wifi pass...)
+// Se la EEPROM e' vuota, di un'altra versione o corrotta usa i default.
+// Non scrive nulla: i dati vengono salvati solo dal portale.
 void readUserData(){
   EEPROM.begin(sizeof(struct settings) );
   EEPROM.get( 0, userdata );
+
+  if (userdata.magic != SETTINGS_MAGIC || userdata.version != SETTINGS_VERSION) {
+    Serial.println("EEPROM: dati assenti o di versione diversa, uso i default");
+    setDefaultUserData();
+  } else {
+    sanitizeUserData();
+  }
 }
 
 
