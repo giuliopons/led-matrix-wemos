@@ -670,7 +670,6 @@ void resetFlag(int i) {
     Serial.println("flagUpdated reset");
     matrix.clear();
     matrix.setBrightness(atoi(userdata.brightness));
-    delay(1000);
   }
 }
 
