@@ -293,8 +293,13 @@ void liquidPixels() {
   AcZ=( Wire.read()<<8|Wire.read() ) ; // 0x3F (ACCEL_ZOUT_H) & 0x40 (ACCEL_ZOUT_L)
 
 
-  float normX = AcX  - 1090;
-  float normY = AcY + 1454;
+  // Accelerometer offsets, calibrated 2026-12-11 with the matrix standing
+  // on each of its 4 sides (offset = average of the +1g and -1g readings):
+  // X = (16540 - 16094) / 2 = 223, Y = (16050 - 16580) / 2 = -265.
+  // The old values (X 1090, Y -1454) added a fake 3-4 degree tilt that kept
+  // pushing the pixels against two walls.
+  float normX = AcX - 223;
+  float normY = AcY + 265;
   float normZ = AcZ + 10;
 
   int Roll = int(FunctionsPitchRoll(normX, normY, normZ));   // Roll angle
