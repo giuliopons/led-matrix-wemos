@@ -136,16 +136,8 @@ void handleFile(String path, String keys[], String values[], size_t numReplaceme
 
     Serial.printf("Serving %s, size: %d bytes\n", path.c_str(), file.size());
 
-    // Read the whole file
-    String content = file.readString();
-    file.close();
-
-    for (size_t i = 0; i < numReplacements; i++) {
-        content.replace(keys[i], values[i]);
-    }
-
     // Pick the content type
-    String contentType = "text/plain";
+    const char *contentType = "text/plain";
     if (path.endsWith(".css")) {
         contentType = "text/css";
     } else if (path.endsWith(".js")) {
@@ -154,11 +146,26 @@ void handleFile(String path, String keys[], String values[], size_t numReplaceme
         contentType = "text/html";
     }
 
-    webServer.setContentLength(content.length());
-    webServer.sendHeader("Content-Type", contentType);
-    webServer.sendHeader("Connection", "close");
-    webServer.client().write(content.c_str(), content.length());
-    webServer.client().stop(); // Close the connection
+    // Always answer through the web server API (streamFile / send): it writes
+    // the status line and headers. Writing to client() directly sent the body
+    // without them and left queued headers for the next response.
+
+    if (numReplacements == 0) {
+        // static file: streamed in chunks, never loaded whole in RAM
+        webServer.streamFile(file, contentType);
+        file.close();
+        return;
+    }
+
+    // template: load, replace placeholders, send a complete response
+    String content = file.readString();
+    file.close();
+
+    for (size_t i = 0; i < numReplacements; i++) {
+        content.replace(keys[i], values[i]);
+    }
+
+    webServer.send(200, contentType, content);
 }
 
 
