@@ -46,9 +46,9 @@ bool mpuOk = false;    // MPU-6050 answered at startup
 // Fixed text too long for one line: one word at a time, for this long (ms)
 #define WORD_TIME_MS 2000
 
-#define FRICTION 0.85
-#define BORDER_FRICTION 0.5
-#define MIN_VELOCITY 1
+#define FRICTION 0.85          // velocity damping applied every frame
+#define BORDER_FRICTION 0.5    // speed kept (reversed) after hitting a wall or a pixel
+#define MIN_VELOCITY 1         // after a hit, slower components are set to 0
 
 // Maximum speed of a liquid pixel, in cells per frame. Must stay <= 1: a
 // faster pixel jumps over the cells in between and passes through others.
@@ -295,6 +295,31 @@ void calibrateMPU() {
 }
 
 
+// Liquid pixels helpers -------------------------------------------------
+
+// true if (cx, cy) is inside the matrix and no pixel is there
+static bool cellFree(int cx, int cy) {
+  return cx >= 0 && cx < MATRIX_WIDTH && cy >= 0 && cy < MATRIX_HEIGHT
+         && occupancy[cx][cy] == -1;
+}
+
+// velocity component after hitting a wall or another pixel:
+// reversed and reduced, set to 0 when too slow
+static float bounce(float v) {
+  v = -v * BORDER_FRICTION;
+  return fabs(v) < MIN_VELOCITY ? 0 : v;
+}
+
+// move pixel i to cell (cx, cy), at sub-cell position (nx, ny)
+static void movePoint(int i, int cx, int cy, float nx, float ny) {
+  occupancy[points[i].px][points[i].py] = -1;
+  points[i].x = nx;
+  points[i].y = ny;
+  points[i].px = cx;
+  points[i].py = cy;
+  occupancy[cx][cy] = i;
+}
+
 void liquidPixels() {
   // Movement vector caused by the device tilt (no MPU: no movement)
   float gx, gy;
@@ -304,100 +329,73 @@ void liquidPixels() {
 
   matrix.fillScreen(0);
 
-  
   for (int i = 0; i < DOTS; i++) {
+    Point &p = points[i];
+
+    // gravity is applied every frame, also against walls and other pixels
+    p.vx = (p.vx + dx) * FRICTION;
+    p.vy = (p.vy + dy) * FRICTION;
 
     // cap the speed before moving: at most one cell per frame
-    float speed = sqrt(points[i].vx * points[i].vx + points[i].vy * points[i].vy);
+    float speed = sqrt(p.vx * p.vx + p.vy * p.vy);
     if (speed > MAX_SPEED) {
-      points[i].vx *= MAX_SPEED / speed;
-      points[i].vy *= MAX_SPEED / speed;
+      p.vx *= MAX_SPEED / speed;
+      p.vy *= MAX_SPEED / speed;
     }
 
-    float tx = points[i].x + points[i].vx;
-    float ty = points[i].y + points[i].vy;
+    // target position, kept inside the matrix: hitting a wall bounces/stops
+    float tx = p.x + p.vx;
+    float ty = p.y + p.vy;
+    if (tx < 0)                      { tx = 0;                p.vx = bounce(p.vx); }
+    else if (tx > MATRIX_WIDTH - 1)  { tx = MATRIX_WIDTH - 1;  p.vx = bounce(p.vx); }
+    if (ty < 0)                      { ty = 0;                p.vy = bounce(p.vy); }
+    else if (ty > MATRIX_HEIGHT - 1) { ty = MATRIX_HEIGHT - 1; p.vy = bounce(p.vy); }
 
-    // new position to check
-    int ntx = trunc(tx);
-    int nty = trunc(ty);
+    // target cell (tx, ty >= 0 here, so the cast is a floor)
+    int cx = (int)tx;
+    int cy = (int)ty;
 
-    bool border=false;
-    if (ntx<0 || ntx>31 || nty<0 || nty>15) {
-      // border collision
-      border= true;
-
-      if (ntx > 31) {
-        points[i].vx = -points[i].vx * BORDER_FRICTION;
-        if( abs(points[i].vx) < MIN_VELOCITY) points[i].vx = 0;
-        ntx = 31;
-        tx = 31;
-      }
-      if (ntx < 0) {
-        points[i].vx = -points[i].vx * BORDER_FRICTION;
-        if( abs(points[i].vx) < MIN_VELOCITY) points[i].vx = 0;
-        ntx=0;
-        tx = 0;
-      }
-
-      if (nty > 15) {
-        points[i].vy = -points[i].vy * BORDER_FRICTION;
-        if( abs(points[i].vy) < MIN_VELOCITY) points[i].vy = 0;
-        nty = 15;
-        ty = 15;
-      }
-      if (nty < 0) {
-        points[i].vy = -points[i].vy * BORDER_FRICTION;
-        if( abs(points[i].vy) < MIN_VELOCITY) points[i].vy = 0;
-        nty = 0;
-        ty = 0;
-
-      }
-      
-
+    // still in the same cell: just update the sub-cell position
+    if (cx == p.px && cy == p.py) {
+      p.x = tx;
+      p.y = ty;
+      continue;
     }
 
+    // target cell free: move
+    if (cellFree(cx, cy)) {
+      movePoint(i, cx, cy, tx, ty);
+      continue;
+    }
 
-    if(-1 != occupancy[ntx][nty] && occupancy[ntx][nty] != i) {
-      // collision
-      
-      int j = occupancy[ntx][nty];
+    // target cell occupied: try to slide around the obstacle
+    bool movX = (cx != p.px);
+    bool movY = (cy != p.py);
 
-      if (j >= 0 && j < DOTS) {
-
-        // CALC relative velocity for collision
-        float Dvx= points[j].vx  -points[i].vx;
-        float Dvy= points[j].vy  -points[i].vy;
-
-        points[i].vx = (points[i].vx + Dvx)* FRICTION ;
-        points[i].vy = (points[i].vy + Dvy)* FRICTION ;
-        
-        points[j].vx = (points[j].vx  - Dvx) * FRICTION;
-        points[j].vy = (points[j].vy  - Dvy) * FRICTION;          
-        
+    if (movX && movY) {
+      // diagonal move blocked: move along one axis only, faster axis first;
+      // the velocity on the blocked axis bounces/stops
+      if (fabs(p.vx) >= fabs(p.vy)) {
+        if (cellFree(cx, p.py)) { p.vy = bounce(p.vy); movePoint(i, cx, p.py, tx, p.y); continue; }
+        if (cellFree(p.px, cy)) { p.vx = bounce(p.vx); movePoint(i, p.px, cy, p.x, ty); continue; }
+      } else {
+        if (cellFree(p.px, cy)) { p.vx = bounce(p.vx); movePoint(i, p.px, cy, p.x, ty); continue; }
+        if (cellFree(cx, p.py)) { p.vy = bounce(p.vy); movePoint(i, cx, p.py, tx, p.y); continue; }
       }
-
     } else {
-      
-      // free
-      if(!border) {
-        points[i].vy = (points[i].vy  + dy)* FRICTION;
-        points[i].vx = (points[i].vx  + dx)* FRICTION;
-
-      }
+      // straight move blocked: try the two diagonal cells ahead, in random
+      // order, so piles spread out like a liquid instead of stacking in columns
+      int ax, ay, bx, by;
+      if (movX) { ax = bx = cx;  ay = p.py - 1;  by = p.py + 1; }
+      else      { ay = by = cy;  ax = p.px - 1;  bx = p.px + 1; }
+      if (random(2)) { int t = ax; ax = bx; bx = t; t = ay; ay = by; by = t; }
+      if (cellFree(ax, ay)) { movePoint(i, ax, ay, movX ? tx : ax + 0.5, movY ? ty : ay + 0.5); continue; }
+      if (cellFree(bx, by)) { movePoint(i, bx, by, movX ? tx : bx + 0.5, movY ? ty : by + 0.5); continue; }
     }
 
-
-    if ( (-1 == occupancy[ntx][nty] || occupancy[ntx][nty] == i) ) {
-      occupancy[points[i].px][points[i].py] = -1;
-      // free, new position is available
-      points[i].x = tx;
-      points[i].y = ty;
-      points[i].px = ntx;
-      points[i].py = nty;
-      occupancy[ntx][nty] = i;
-    }
-
-
+    // completely blocked: stay, the moving components bounce/stop
+    if (movX) p.vx = bounce(p.vx);
+    if (movY) p.vy = bounce(p.vy);
   }
 
   for (int i = 0; i < DOTS; i++) {
