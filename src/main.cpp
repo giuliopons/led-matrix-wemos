@@ -26,6 +26,10 @@ const int MPU = 0x68;  // I2C address of the MPU-6050
 #define DOTS 50
 
 
+// Text frame time in ms (pause after each frame): higher = slower scroll.
+// Used both with the portal closed and open.
+#define TEXT_FRAME_MS 70
+
 #define FRICTION 0.85
 #define BORDER_FRICTION 0.5
 #define MIN_VELOCITY 1
@@ -448,12 +452,12 @@ void show() {
       if( userdata.effect[0] == 'x' ) {
         setString(s, color, false);
         flagUpdated = true;
-        if(!AP_STATUS) { delay(70);  }
+        if(!AP_STATUS) { delay(TEXT_FRAME_MS);  }
       } else {
         // scroll
         setString(s, color, true);
         flagUpdated = false;
-        if(!AP_STATUS) { delay(70);  }
+        if(!AP_STATUS) { delay(TEXT_FRAME_MS);  }
       }
 
     } 
@@ -558,8 +562,8 @@ void setup() {
 
 
 // pause between frames while the portal is open: text effects skip their own
-// delay(70) when AP_STATUS is true, so pacing is done here
-#define PORTAL_FRAME_MS 70
+// delay(TEXT_FRAME_MS) when AP_STATUS is true, so pacing is done here
+#define PORTAL_FRAME_MS TEXT_FRAME_MS
 
 void loop() {
   static unsigned long nextFrame = 0;
@@ -569,7 +573,7 @@ void loop() {
     if ((long)(millis() - nextFrame) < 0) return;
   }
   show();
-  // the pause starts after show(), like delay(70) does without the portal,
+  // the pause starts after show(), like delay(TEXT_FRAME_MS) does without the portal,
   // so frame time (and scroll speed) is the same in both modes
   nextFrame = millis() + PORTAL_FRAME_MS;
 
