@@ -44,6 +44,13 @@ const int MPU = 0x68;  // I2C address of the MPU-6050
 #define CELL_POS 0.0    // original: cell edge
 #endif
 
+// Liquid pixels fix: 1 = a resting pixel with an occupied cell below it
+// slides one cell sideways when both the side cell and the cell below that
+// are free (only at the edge of a pile). Without it, with the matrix held
+// vertical nothing pushes pixels sideways, so a column along a wall never
+// collapses (the "L" shape). Deterministic, no random numbers.
+#define LIQUID_SPREAD 1
+
 
 // Text frame time in ms (pause after each frame): higher = slower scroll.
 // Used both with the portal closed and open.
@@ -283,6 +290,52 @@ uint16_t debugColor(int i) {
 }
 #endif
 
+#if LIQUID_SPREAD
+static bool isFreeCell(int x, int y) {
+  return x >= 0 && x < MATRIX_WIDTH && y >= 0 && y < MATRIX_HEIGHT && occupancy[x][y] == -1;
+}
+
+// Let pixels at the edge of a pile slide sideways, so piles level out.
+// (dx, dy) is the gravity push computed from the accelerometer.
+static void liquidSpread(float dx, float dy) {
+  // Matrix about flat: no clear "down", nothing to do
+  if (fabs(dx) < 0.5 && fabs(dy) < 0.5) return;
+
+  // "Down" is the main axis of gravity
+  int gx = 0, gy = 0;
+  if (fabs(dx) >= fabs(dy)) gx = (dx > 0) ? 1 : -1;
+  else                      gy = (dy > 0) ? 1 : -1;
+
+  for (int i = 0; i < DOTS; i++) {
+    // Only resting pixels
+    if (fabs(points[i].vx) + fabs(points[i].vy) > 0.5) continue;
+
+    // Only pixels resting on another pixel (not on the floor wall)
+    int bx = points[i].px + gx;
+    int by = points[i].py + gy;
+    if (bx < 0 || bx >= MATRIX_WIDTH || by < 0 || by >= MATRIX_HEIGHT) continue;
+    if (occupancy[bx][by] == -1) continue;
+
+    // Try both sides; odd/even pixels start from opposite sides (symmetry)
+    for (int k = 0; k < 2; k++) {
+      int s = ((i & 1) ^ k) ? 1 : -1;
+      int sx = gx ? 0 : s;
+      int sy = gx ? s : 0;
+      if (isFreeCell(points[i].px + sx, points[i].py + sy) &&
+          isFreeCell(bx + sx, by + sy)) {
+        occupancy[points[i].px][points[i].py] = -1;
+        points[i].px += sx;
+        points[i].py += sy;
+        if (gx) points[i].y = points[i].py + CELL_POS;
+        else    points[i].x = points[i].px + CELL_POS;
+        occupancy[points[i].px][points[i].py] = i;
+        break;
+      }
+    }
+  }
+}
+#endif
+
 void liquidPixels() {
   Wire.beginTransmission(MPU);
   Wire.write(0x3B); // starting with register 0x3B (ACCEL_XOUT_H)
@@ -413,6 +466,10 @@ void liquidPixels() {
 
 
   }
+
+#if LIQUID_SPREAD
+  liquidSpread(dx, dy);
+#endif
 
   for (int i = 0; i < DOTS; i++) {
 #if LIQUID_DEBUG
