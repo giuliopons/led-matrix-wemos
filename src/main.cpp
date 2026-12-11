@@ -62,6 +62,11 @@ bool mpuOk = false;    // MPU-6050 answered at startup
 // matrix is vertical (g ~ 1), which made the effect unstable.
 #define MAX_SPEED 1.0
 
+// Physics steps per frame. Each step moves a pixel at most MAX_SPEED cells
+// with full collision checks, so pixels can travel up to PHYSICS_STEPS cells
+// per frame (fast falls) without passing through each other.
+#define PHYSICS_STEPS 4
+
 // Example for NeoPixel Shield.  In this application we'd like to use it
 // as a 5x8 tall matrix, with the USB port positioned at the top of the
 // Arduino.  When held that way, the first pixel is at the top right, and
@@ -334,15 +339,8 @@ static void movePoint(int i, int cx, int cy, float nx, float ny) {
   occupancy[cx][cy] = i;
 }
 
-void liquidPixels() {
-  // Movement vector caused by the device tilt (no MPU: no movement)
-  float gx, gy;
-  readGravity(gx, gy);
-  float dx = -deadZone(gx, GRAVITY_DEADZONE);
-  float dy = deadZone(gy, GRAVITY_DEADZONE);
-
-  matrix.fillScreen(0);
-
+// One physics step: gravity, speed cap, walls, collisions and sliding
+static void stepLiquid(float dx, float dy) {
   for (int i = 0; i < DOTS; i++) {
     Point &p = points[i];
 
@@ -410,6 +408,21 @@ void liquidPixels() {
     // completely blocked: stay, the moving components bounce/stop
     if (movX) p.vx = bounce(p.vx);
     if (movY) p.vy = bounce(p.vy);
+  }
+}
+
+void liquidPixels() {
+  // Movement vector caused by the device tilt (no MPU: no movement)
+  float gx, gy;
+  readGravity(gx, gy);
+  float dx = -deadZone(gx, GRAVITY_DEADZONE);
+  float dy = deadZone(gy, GRAVITY_DEADZONE);
+
+  matrix.fillScreen(0);
+
+  // several physics steps per frame, one drawing
+  for (int step = 0; step < PHYSICS_STEPS; step++) {
+    stepLiquid(dx, dy);
   }
 
   for (int i = 0; i < DOTS; i++) {
