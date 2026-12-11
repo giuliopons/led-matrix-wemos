@@ -24,7 +24,12 @@ const int MPU = 0x68;  // I2C address of the MPU-6050
 
 #define MATRIX_WIDTH 32
 #define MATRIX_HEIGHT 16
-#define DOTS 50
+#define DOTS 50   // number of liquid pixels
+
+// Liquid pixels debug: 1 = each pixel has its own fixed color, to follow
+// single pixels (e.g. whether they move while resting on a wall).
+// 0 = normal effect: pixels colored by speed.
+#define LIQUID_DEBUG 1
 
 
 // Text frame time in ms (pause after each frame): higher = slower scroll.
@@ -249,6 +254,22 @@ void calibrateMPU() {
 }
 
 
+#if LIQUID_DEBUG
+// Fixed color for pixel i, for any number of DOTS: the first 10 are easy to
+// name, the others get hues spread with the golden ratio, so consecutive
+// pixels never have similar colors.
+uint16_t debugColor(int i) {
+  static const uint8_t named[10][3] = {
+    {255, 0, 0},     {0, 255, 0},   {0, 0, 255},   {255, 255, 0},  {0, 255, 255},  // red green blue yellow cyan
+    {255, 0, 255},   {255, 255, 255}, {255, 100, 0}, {120, 0, 255}, {255, 80, 120} // magenta white orange purple pink
+  };
+  if (i < 10) return matrix.Color(named[i][0], named[i][1], named[i][2]);
+  uint16_t hue = (uint16_t)(fmod(i * 0.618034, 1.0) * 65535);
+  uint32_t c = Adafruit_NeoPixel::ColorHSV(hue, 255, 255);   // 0x00RRGGBB
+  return matrix.Color((c >> 16) & 0xFF, (c >> 8) & 0xFF, c & 0xFF);
+}
+#endif
+
 void liquidPixels() {
   Wire.beginTransmission(MPU);
   Wire.write(0x3B); // starting with register 0x3B (ACCEL_XOUT_H)
@@ -363,7 +384,11 @@ void liquidPixels() {
   }
 
   for (int i = 0; i < DOTS; i++) {
+#if LIQUID_DEBUG
+    uint16_t color = debugColor(i);
+#else
     uint16_t color = calculateColor(points[i].vx, points[i].vy);
+#endif
     matrix.drawPixel(points[i].px, points[i].py, color );
   }
   matrix.show();
