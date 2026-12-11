@@ -151,17 +151,26 @@ uint16_t calculateColor(float vx, float vy) {
 }
 
 
-// Setup variables for the rainbow effect
-uint8_t hue = 0;
+// Rainbow effect: one full rainbow across the 32 columns, scrolling.
+// Brightness comes only from matrix.setBrightness() (HSV value at max).
+#define RAINBOW_FRAME_MS 20    // time between frames: higher = slower
+#define RAINBOW_HUE_STEP 256   // hue shift per frame (65536 = full circle)
 
 void rainbowEffect() {
-    // Loop over all LEDs
-    for (int i = 0; i < NUM_PIXELS; i++) {
-        matrix.setPixelColor(i, matrix.ColorHSV( hue * (255.0*i / NUM_PIXELS), 255, atoi(userdata.brightness) ));
-    }
-    matrix.show();  // Push colors to the LEDs
-    hue++;           // Shift hue to animate
-    delay(10);  // Delay controls the effect speed
+  static uint16_t hue = 0;
+  static unsigned long nextFrame = 0;
+
+  if ((long)(millis() - nextFrame) < 0) return;
+  nextFrame = millis() + RAINBOW_FRAME_MS;
+
+  for (int x = 0; x < MATRIX_WIDTH; x++) {
+    uint16_t h = hue + (uint32_t)x * 65536 / MATRIX_WIDTH;
+    uint32_t c = Adafruit_NeoPixel::ColorHSV(h, 255, 255);   // 0x00RRGGBB
+    matrix.drawFastVLine(x, 0, MATRIX_HEIGHT,
+                         matrix.Color((c >> 16) & 0xFF, (c >> 8) & 0xFF, c & 0xFF));
+  }
+  matrix.show();
+  hue += RAINBOW_HUE_STEP;
 }
 
 
